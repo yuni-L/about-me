@@ -149,8 +149,8 @@ export function QuestionForm({ value, onChange, onSubmit, placeholder, short, bu
   </form>;
 }
 
-export function DiscoveriesView({ coverage, analyzedAt, compare, follow, openNote, openTopic, refresh, changeConnection, questionForm }: {
-  coverage: Coverage; analyzedAt: string; compare: () => void; follow: (value: Discovery) => void;
+export function DiscoveriesView({ coverage, analyzedAt, availableDiscoveries, compare, follow, openNote, openTopic, refresh, changeConnection, questionForm }: {
+  coverage: Coverage; analyzedAt: string; availableDiscoveries: readonly Discovery[]; compare: () => void; follow: (value: Discovery) => void;
   openNote: (id: string) => void; openTopic: (key: string) => void; refresh: () => void; changeConnection: () => void;
   questionForm: ReactNode;
 }) {
@@ -173,7 +173,7 @@ export function DiscoveriesView({ coverage, analyzedAt, compare, follow, openNot
     {coverage === 'partial' && <Status warn><strong className={styles['warn-t']}>부분 분석</strong> · {demoTotal}건 중 {read}건을 읽었어요. 타임라인과 주제 막대는 읽은 {read}건을 반영해요.</Status>}
     {questionForm}
     <div className={styles.discs}>
-      <article className={styles.disc}>
+      {availableDiscoveries.includes('change') && <article className={styles.disc}>
         <p className={css('kind', 'change')}>생각의 흐름</p>
         <h2 className={styles['disc-title']}>{discoveries.change.title}</h2>
         <div className={styles.viz}>
@@ -198,8 +198,8 @@ export function DiscoveriesView({ coverage, analyzedAt, compare, follow, openNot
           <Button tone="primary" small onClick={compare}>근거 비교</Button>
           <Button tone="outline" small onClick={() => follow('change')}>이어 묻기</Button>
         </div>
-      </article>
-      <article className={styles.disc}>
+      </article>}
+      {availableDiscoveries.includes('interest') && <article className={styles.disc}>
         <p className={css('kind', 'interest')}>반복 관심사</p>
         <h2 className={styles['disc-title']}>{discoveries.interest.title}</h2>
         <div className={styles.viz}>
@@ -215,7 +215,8 @@ export function DiscoveriesView({ coverage, analyzedAt, compare, follow, openNot
           <p className={styles.fine}>막대를 누르면 해당 노트 목록이 열려요.</p>
         </div>
         <div className={styles['disc-actions']}><Button tone="outline" small onClick={() => follow('interest')}>이어 묻기</Button></div>
-      </article>
+      </article>}
+      {!availableDiscoveries.length && <Status>현재 확인할 수 있는 발견이 없어요.</Status>}
     </div>
     <Button small className="mobile-change" onClick={changeConnection}>연결 변경</Button>
   </>;
@@ -244,9 +245,9 @@ export function NoteExcerpt({ note }: { note: Note }) {
   </>;
 }
 
-export function CompareView({ back, follow }: { back: () => void; follow: () => void }) {
+export function CompareView({ back, backLabel, follow }: { back: () => void; backLabel: string; follow: () => void }) {
   return <>
-    <Button small className="backbtn" onClick={back}><Icon name="back" />발견으로</Button>
+    <Button small className="backbtn" onClick={back}><Icon name="back" />{backLabel}</Button>
     <div>
       <p className={styles.label}>근거 비교 · 앱이 고른 두 시점</p>
       <h1 tabIndex={-1}>AI를 보는 관점, 두 시점 비교</h1>

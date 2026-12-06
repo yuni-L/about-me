@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { formatDate } from './format';
 import type { AnswerCitation, AnswerNote, AnswerView, AskEvent, AskReadiness, AskSelectedNote, AskStage } from './question-contract';
-import { maximumQuestionLength } from './question-contract';
+import { maximumQuestionLength, questionConnectionHeader } from './question-contract';
 import styles from './settings.module.css';
+import { clearObsoleteQuestionStorage, questionStorageKey, removeQuestionStorage } from './question-storage';
 import { Timeline } from './timeline';
 
 const formatLabels: Record<AnswerView['format'], string> = {
@@ -35,45 +36,58 @@ type AskState =
   | { phase: 'failed'; message: string; trace: AskTrace }
   | { phase: 'interrupted' };
 
-// 새로고침 복원용 기록. 이 탭의 sessionStorage에만 마지막 질문 1건을 두고, 서버 저장·URL에는 넣지 않는다.
-// scope는 서버가 준 범위 값(세션·자격·분석 기준)으로, 다르면 이전 기록을 쓰지 않고 지운다.
-const storageKey = 'about-me-ask-last';
+// 복원용 기록. 이 브라우저의 localStorage에 마지막 질문 1건과 그 답변만 두고, 서버 저장·URL에는 넣지 않는다.
+// 키는 서버가 준 연결 값(storageIdentity: 브라우저 세션·자격 revision의 해시), 값에는 분석·접근 범위 값(scope)을 함께 둔다.
+// 노트 본문, 진행 과정(고른 노트·읽기 진행), 오류 문구는 저장하지 않는다. 답변에 이미 표시된 요약·인용·출처 링크만 남고, 과정은 이 화면 메모리에만 둔다.
 type StoredPhase =
-  | { phase: 'running' } | { phase: 'answered'; answer: AnswerView; trace: AskTrace }
-  | { phase: 'cancelled' } | { phase: 'failed'; message: string };
-type StoredAsk = { version: 1; scope: string; question: string } & StoredPhase;
-const answerFormats = new Set(['text', 'comparison', 'timeline']);
+  | { phase: 'running' } | { phase: 'answered'; answer: AnswerView }
+  | { phase: 'cancelled' } | { phase: 'failed' };
+type StoredAsk = { version: 2; savedAt: string; scope: string; question: string } & StoredPhase;
 
-// 저장된 값의 형태를 확인한다. 버전·단계·답변·진행 기록 중 하나라도 맞지 않으면 복원하지 않는다.
-function validStored(value: unknown, scope: string): value is StoredAsk {
-  if (!value || typeof value !== 'object') return false;
-  const stored = value as Record<string, unknown>;
-  if (stored.version !== 1 || stored.scope !== scope || typeof stored.question !== 'string' || stored.question.length > maximumQuestionLength) return false;
-  if (stored.phase === 'running' || stored.phase === 'cancelled') return true;
-  if (stored.phase === 'failed') return typeof stored.message === 'string';
-  if (stored.phase !== 'answered') return false;
-  const answer = stored.answer as Record<string, unknown> | undefined;
-  const trace = stored.trace;
-  return Boolean(answer && typeof answer === 'object' && answerFormats.has(answer.format as string) && Array.isArray(answer.notes)
-    && Array.isArray(answer.citations) && (answer.format === 'text' ? Array.isArray(answer.paragraphs)
-      : Array.isArray(answer.summary) && (answer.format === 'comparison' ? Array.isArray(answer.columns) && Array.isArray(answer.rows) : Array.isArray(answer.points)))
-    && trace && typeof trace === 'object' && !Array.isArray(trace)
-    && ((trace as Record<string, unknown>).selected === undefined || Array.isArray((trace as Record<string, unknown>).selected)));
+// 저장된 값의 형태를 확인한다. 버전·저장 시각·범위·단계와 답변의 각 항목까지 맞지 않으면 복원하지 않는다.
+// 항목 하나라도 null이거나 모양이 다르면 렌더가 깨질 수 있으므로 기록 전체를 버린다.
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isOptionalText = (value: unknown) => value === undefined || isText(value);
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const everyItem = (value: unknown, check: (item: unknown) => boolean) => Array.isArray(value) && value.every(check);
+const isTextList = (value: unknown) => everyItem(value, isText);
+const isAnswerNote = (item: unknown) => isRecord(item) && isText(item.id) && isText(item.address) && isOptionalText(item.title) && isOptionalText(item.date);
+const isCitation = (item: unknown) => isRecord(item) && isText(item.note) && isOptionalText(item.quote);
+
+function validAnswer(answer: unknown) {
+  if (!isRecord(answer) || typeof answer.insufficient !== 'boolean' || !everyItem(answer.notes, isAnswerNote) || !everyItem(answer.citations, isCitation)) return false;
+  if (answer.format === 'text') return isTextList(answer.paragraphs);
+  if (!isTextList(answer.summary)) return false;
+  if (answer.format === 'comparison') {
+    return everyItem(answer.columns, (column) => isRecord(column) && isText(column.label) && isText(column.note))
+      && everyItem(answer.rows, (row) => isRecord(row) && isText(row.aspect) && isTextList(row.cells));
+  }
+  if (answer.format === 'timeline') {
+    return everyItem(answer.points, (point) => isRecord(point) && isText(point.note) && isText(point.date) && isText(point.perspective));
+  }
+  return false;
 }
 
-function saveAsk(value: StoredAsk) {
-  try { sessionStorage.setItem(storageKey, JSON.stringify(value)); } catch { /* 저장 공간을 쓸 수 없으면 복원만 생략한다. */ }
+function validStored(value: unknown): value is StoredAsk {
+  if (!isRecord(value)) return false;
+  if (value.version !== 2 || !isText(value.savedAt) || Number.isNaN(Date.parse(value.savedAt)) || !isText(value.scope)
+      || !isText(value.question) || value.question.length > maximumQuestionLength) return false;
+  if (value.phase === 'running' || value.phase === 'cancelled' || value.phase === 'failed') return true;
+  return value.phase === 'answered' && validAnswer(value.answer);
 }
-function readAsk(scope?: string): StoredAsk | undefined {
+
+function saveAsk({ identity, value }: { identity: string; value: Omit<StoredAsk, 'version' | 'savedAt'> }) {
+  try { localStorage.setItem(questionStorageKey(identity), JSON.stringify({ version: 2, savedAt: new Date().toISOString(), ...value })); } catch { /* 저장 공간을 쓸 수 없으면 복원만 생략한다. */ }
+}
+// 형식이 맞지 않거나 읽을 수 없는 값은 조용히 지운다.
+function readAsk(identity: string): StoredAsk | undefined {
   try {
-    const raw = sessionStorage.getItem(storageKey);
+    const raw = localStorage.getItem(questionStorageKey(identity));
     if (!raw) return;
     const stored: unknown = JSON.parse(raw);
-    if (scope && validStored(stored, scope)) return stored;
-    sessionStorage.removeItem(storageKey);
-  } catch {
-    try { sessionStorage.removeItem(storageKey); } catch { /* 무시 */ }
-  }
+    if (validStored(stored)) return stored;
+  } catch { /* 아래에서 지운다. */ }
+  removeQuestionStorage(identity);
 }
 
 // 이벤트 하나를 진행 기록에 반영한다. progress의 note는 같은 id의 칩을 실제 조회 값으로 갱신한다.
@@ -91,26 +105,59 @@ function applyEvent(trace: AskTrace, askEvent: AskEvent): AskTrace {
 
 // 자유 질문 화면. 질문은 한 번의 POST 스트림으로 보내고, 주소·서버에는 남기지 않는다.
 // 취소·실패 뒤에도 입력한 질문을 그대로 두어 다시 시도할 수 있게 한다.
-export function AskScreen({ readiness, storageScope }: { readiness: AskReadiness; storageScope?: string }) {
+export function AskScreen({ readiness: initialReadiness, storageScope, storageIdentity, storageExpiresAt }: {
+  readiness: AskReadiness; storageScope?: string; storageIdentity?: string; storageExpiresAt?: number;
+}) {
   const [question, setQuestion] = useState('');
   const [state, setState] = useState<AskState>({ phase: 'idle' });
+  // 화면을 연 뒤 세션이 만료되거나 다른 탭에서 연결이 바뀌면 질문할 수 없는 상태로 바꾼다.
+  const [invalidated, setInvalidated] = useState(false);
+  const readiness: AskReadiness = invalidated ? 'expired' : initialReadiness;
   const controller = useRef<AbortController | null>(null);
 
-  // 첫 렌더 뒤에 이 탭의 마지막 질문을 복원한다. 질문할 수 없는 상태이거나 범위가 다르면 이전 기록을 지운다.
-  // 진행 중이던 질문은 다시 보내지 않고 멈췄다고 알린다.
+  // 연결이 끝났을 때: 진행 중 질문을 끊고, 보이던 질문·답변을 비우고, 이 연결의 기록을 지운다.
+  const invalidate = useRef(() => {});
+  invalidate.current = () => {
+    const active = controller.current;
+    controller.current = null;
+    active?.abort();
+    setState({ phase: 'idle' });
+    setQuestion('');
+    setInvalidated(true);
+    if (storageIdentity) removeQuestionStorage(storageIdentity);
+  };
+
+  // 세션 만료 시각이 지나면 열린 화면에서도 기록과 답변을 비운다.
   useEffect(() => {
-    if (readiness !== 'ready' || !storageScope) {
-      try { sessionStorage.removeItem(storageKey); } catch { /* 무시 */ }
-      return;
-    }
-    const stored = readAsk(storageScope);
-    if (!stored) return;
+    if (!storageIdentity || !storageExpiresAt) return;
+    const timer = setTimeout(() => invalidate.current(), Math.max(0, storageExpiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [storageIdentity, storageExpiresAt]);
+
+  // 다른 탭이 연결 변경을 확인해 이 연결의 기록을 지우면, 이 탭의 이전 답변도 숨기고 진행 중 요청을 끊는다.
+  useEffect(() => {
+    if (!storageIdentity) return;
+    const key = questionStorageKey(storageIdentity);
+    const onStorage = (event: StorageEvent) => {
+      if ((event.key === key || event.key === null) && event.newValue === null && localStorage.getItem(key) === null) invalidate.current();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [storageIdentity]);
+
+  // 첫 렌더 뒤에 이 브라우저의 마지막 질문을 복원한다. 연결 값이 없으면 이 기능의 기록을 모두, 있으면 다른 연결의 기록을 지운다.
+  // 범위나 준비 상태가 순간적으로 맞지 않으면 보여주지만 않는다. 진행 중이던 질문은 다시 보내지 않고 멈췄다고 알린다.
+  useEffect(() => {
+    clearObsoleteQuestionStorage(storageIdentity);
+    if (!storageIdentity || initialReadiness !== 'ready' || !storageScope) return;
+    const stored = readAsk(storageIdentity);
+    if (!stored || stored.scope !== storageScope) return;
     setQuestion(stored.question);
-    if (stored.phase === 'answered') setState({ phase: 'answered', answer: stored.answer, trace: stored.trace });
-    else if (stored.phase === 'failed') setState({ phase: 'failed', message: stored.message, trace: {} });
+    if (stored.phase === 'answered') setState({ phase: 'answered', answer: stored.answer, trace: {} });
+    else if (stored.phase === 'failed') setState({ phase: 'failed', message: '질문을 처리하지 못했어요. 다시 시도해 주세요.', trace: {} });
     else if (stored.phase === 'cancelled') setState({ phase: 'cancelled', trace: {} });
     else setState({ phase: 'interrupted' });
-  }, [readiness, storageScope]);
+  }, [initialReadiness, storageIdentity, storageScope]);
 
   // 화면을 떠나면(클라이언트 이동·브라우저 이탈·BFCache 보관) 진행 중인 질문을 끊는다. 늦게 온 응답은 이 화면에 반영하지 않는다.
   // BFCache로 보관됐다가 돌아오면 React 상태가 그대로 복원되므로, 끊은 질문은 '취소됨'으로 바꿔 진행 중으로 남지 않게 한다.
@@ -141,31 +188,44 @@ export function AskScreen({ readiness, storageScope }: { readiness: AskReadiness
     controller.current = current;
     // 취소되거나 다음 질문으로 바뀐 시도의 결과는 화면에 반영하지 않는다.
     const active = () => controller.current === current && !current.signal.aborted;
-    const remember = (value: StoredPhase) => { if (storageScope) saveAsk({ version: 1, scope: storageScope, question: text, ...value }); };
+    const remember = (value: StoredPhase) => { if (storageIdentity && storageScope) saveAsk({ identity: storageIdentity, value: { scope: storageScope, question: text, ...value } }); };
     let trace: AskTrace = {};
     setState({ phase: 'running', trace });
     remember({ phase: 'running' });
     const fail = (message: string) => {
       setState({ phase: 'failed', message, trace });
-      remember({ phase: 'failed', message });
+      remember({ phase: 'failed' });
+    };
+    // 연결이 끝났다는 응답: 이전 계정의 질문·답변과 이 연결의 기록을 비우고 오류 안내만 남긴다. 실패 기록은 다시 쓰지 않는다.
+    const disconnect = (message: string) => {
+      invalidate.current();
+      setState({ phase: 'failed', message, trace: {} });
     };
     try {
       const response = await fetch('/api/notion/ask', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: text }),
+        method: 'POST',
+        // 서버가 이 화면을 연 연결과 현재 쿠키의 연결이 같은지 대조한다. 오래 열린 탭이 새 연결로 질문하지 않게 한다.
+        headers: { 'Content-Type': 'application/json', ...(storageIdentity ? { [questionConnectionHeader]: storageIdentity } : {}) }, body: JSON.stringify({ question: text }),
         cache: 'no-store', referrerPolicy: 'same-origin', signal: current.signal,
       });
       if (!response.ok || !response.body) {
-        const failure = await response.json().catch(() => undefined) as { message?: string } | undefined;
-        if (active()) fail(failure?.message || '질문을 보내지 못했어요. 다시 시도해 주세요.');
+        const failure = await response.json().catch(() => undefined) as { message?: string; connectionInvalidated?: boolean } | undefined;
+        if (!active()) return;
+        if (failure?.connectionInvalidated) {
+          disconnect(failure.message || '연결이 끝났어요. 다시 연결해 주세요.');
+          return;
+        }
+        fail(failure?.message || '질문을 보내지 못했어요. 다시 시도해 주세요.');
         return;
       }
       const finished = await readEvents({ body: response.body, signal: current.signal, onEvent: (askEvent) => {
         if (!active()) return;
         if (askEvent.type === 'answer') {
           setState({ phase: 'answered', answer: askEvent.answer, trace });
-          remember({ phase: 'answered', answer: askEvent.answer, trace });
+          remember({ phase: 'answered', answer: askEvent.answer });
         } else if (askEvent.type === 'error') {
-          fail(askEvent.message);
+          if (askEvent.connectionInvalidated) disconnect(askEvent.message);
+          else fail(askEvent.message);
         } else {
           trace = applyEvent(trace, askEvent);
           setState({ phase: 'running', trace });
@@ -197,7 +257,7 @@ export function AskScreen({ readiness, storageScope }: { readiness: AskReadiness
     controller.current = null;
     active?.abort();
     setState((previous) => ({ phase: 'cancelled', trace: 'trace' in previous ? previous.trace : {} }));
-    if (storageScope) saveAsk({ version: 1, scope: storageScope, question: question.trim(), phase: 'cancelled' });
+    if (storageIdentity && storageScope) saveAsk({ identity: storageIdentity, value: { scope: storageScope, question: question.trim(), phase: 'cancelled' } });
   }
 
   const running = state.phase === 'running';

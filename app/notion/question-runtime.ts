@@ -19,7 +19,7 @@ export function questionScope({ result, session }: { result: ReadingResult; sess
   }).map((note) => [note.identifier, note]));
 }
 
-// 탭 저장값을 같은 세션·분석·접근 범위에서만 복원한다. 원래 식별자는 화면에 보내지 않는다.
+// 브라우저 저장값을 같은 분석·접근 범위에서만 복원한다. 원래 식별자는 화면에 보내지 않는다.
 export function questionStorageScope({ result, session }: { result: ReadingResult; session: NotionSession }) {
   const notes = [...questionScope({ result, session }).keys()].sort();
   if (!notes.length) return;
@@ -55,11 +55,11 @@ export async function runQuestion({ session, result, question, signal, generator
     let usage: AnalysisUsage | undefined;
     const credentials = session.tokens;
     const revision = session.credentialRevision;
+    const connectionChanged = () => !session.tokens || session.expiresAt <= Date.now()
+      || session.credentialRevision !== revision;
     const checkSession = () => {
       signal.throwIfAborted();
-      if (session.expiresAt <= Date.now() || !session.tokens || session.credentialRevision !== revision) {
-        throw new Error('Question session changed');
-      }
+      if (connectionChanged()) throw new Error('Question session changed');
     };
     try {
       checkSession();
@@ -95,10 +95,11 @@ export async function runQuestion({ session, result, question, signal, generator
     } catch (error) {
       if (signal.aborted) return;
       const modelError = error instanceof DiscoveryGenerationError ? error : undefined;
-      emit({ type: 'error', message: !session.tokens || session.expiresAt <= Date.now()
+      const connectionInvalidated = connectionChanged();
+      emit({ type: 'error', message: connectionInvalidated
         ? 'Notion 연결이 만료됐어요. 다시 연결해 주세요.'
         : modelError?.message ?? '질문에 답하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
-      usage: addUsage(usage, modelError?.usage) });
+      usage: addUsage(usage, modelError?.usage), connectionInvalidated: connectionInvalidated || undefined });
     } finally {
       // 질문과 답변은 저장하지 않는다. MCP가 갱신하거나 만료시킨 연결 정보만 기존 저장 경로에 반영한다.
       if (session.tokens !== credentials) {

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { readingExclusion } from './reading-contract';
@@ -136,6 +136,11 @@ export function summarizeSession(session?: NotionSession): ConnectionSummary {
   const deniedSources = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));
   const stored = session?.tokens ? session.latestReading : undefined;
   const latestReading = stored ? visibleReading({ result: stored, deniedSources }) : undefined;
+  // 자동 토큰 갱신과 재분석에는 유지하고, 브라우저 세션이나 자격 증명이 바뀌면 새 저장 키를 쓴다.
+  const questionStorage = session?.tokens && session.expiresAt > Date.now() && sources.length
+    ? { identity: createHash('sha256').update(JSON.stringify([session.identifier, session.credentialRevision])).digest('hex'),
+      expiresAt: session.expiresAt }
+    : null;
   return {
     connection: session?.tokens ? 'connected' : session?.reconnect ? 'expired' : 'disconnected',
     busy: session?.busy ?? false,
@@ -144,5 +149,6 @@ export function summarizeSession(session?: NotionSession): ConnectionSummary {
     reading: session?.reading,
     latestReading,
     latestScope: stored && session ? latestReadingScope({ result: stored, sources: session.sources }) : undefined,
+    questionStorage,
   };
 }

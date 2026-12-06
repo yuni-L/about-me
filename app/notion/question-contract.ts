@@ -18,7 +18,7 @@ export type AskEvent =
   | { type: 'progress'; processed: number; total: number; note?: AskSelectedNote }
   | { type: 'format'; format: AnswerView['format'] }
   | { type: 'answer'; answer: AnswerView; usage?: AnalysisUsage }
-  | { type: 'error'; message: string; usage?: AnalysisUsage };
+  | { type: 'error'; message: string; usage?: AnalysisUsage; connectionInvalidated?: boolean };
 
 // 답변이 참조하는 노트. 서버가 실제로 읽은 노트만 담고, 원문 링크는 읽은 노트의 주소만 쓴다.
 export type AnswerNote = { id: string; title?: string; date?: string; address: string };
@@ -46,6 +46,7 @@ export interface QuestionGenerator {
 
 export const maximumQuestionNotes = 20;
 export const maximumQuestionLength = 500;
+export const questionConnectionHeader = 'x-about-me-question-connection';
 
 // 질문할 수 있는 상태인지. 화면은 SSR 요약으로 판단하고, 서버는 같은 규칙으로 사전 거절한다.
 export type AskReadiness = 'ready' | 'analysis-unconfigured' | 'disconnected' | 'expired' | 'no-result';

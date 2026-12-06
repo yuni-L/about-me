@@ -16,5 +16,8 @@ export default async function AskPage() {
   const session = context?.session;
   const result = context?.summary.latestReading;
   const storageScope = readiness === 'ready' && session && result ? questionStorageScope({ session, result }) : undefined;
-  return <AskScreen key={storageScope ?? readiness} readiness={readiness} storageScope={storageScope} />;
+  const storage = context?.summary.questionStorage;
+  const screenKey = [storage?.identity, storageScope, readiness].join(':');
+  return <AskScreen key={screenKey} readiness={readiness} storageScope={storageScope}
+    storageIdentity={storage?.identity} storageExpiresAt={storage?.expiresAt} />;
 }

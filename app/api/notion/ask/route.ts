@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { claudeQuestionGenerator } from '../../../notion/answer-generator';
 import { browserSession, isSameOriginRequest, loopbackOrigin, privateHeaders } from '../../../notion/http';
-import { askReadiness, maximumQuestionLength } from '../../../notion/question-contract';
+import { askReadiness, maximumQuestionLength, questionConnectionHeader } from '../../../notion/question-contract';
 import { questionScope, runQuestion } from '../../../notion/question-runtime';
 import { summarizeSession } from '../../../notion/session';
 
@@ -37,7 +37,16 @@ export async function POST(request: NextRequest) {
   const session = browserSession({ request, origin });
   const summary = summarizeSession(session);
   const readiness = askReadiness(summary);
-  if (readiness !== 'ready') return rejectRequest(409, readinessMessages[readiness]);
+  // 이전 연결을 보고 있는 탭에서 쿠키만 새 연결로 바뀐 경우에는 새 계정에서 질문을 실행하지 않는다.
+  const screenConnection = request.headers.get(questionConnectionHeader);
+  if (screenConnection !== null && screenConnection !== summary.questionStorage?.identity) {
+    return Response.json({ message: 'Notion 연결이 바뀌었어요. 페이지를 다시 열어 주세요.', connectionInvalidated: true },
+      { status: 409, headers: privateHeaders });
+  }
+  if (readiness !== 'ready') {
+    return Response.json({ message: readinessMessages[readiness], connectionInvalidated: !summary.questionStorage || undefined },
+      { status: 409, headers: privateHeaders });
+  }
   const result = summary.latestReading;
   if (!session || !result || !questionScope({ result, session }).size) {
     return rejectRequest(409, '지금 연결한 주소에서 물어볼 노트를 찾지 못했어요. 독서노트 관리에서 다시 분석해 주세요.');

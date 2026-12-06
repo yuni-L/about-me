@@ -116,6 +116,7 @@ function resetSourceAccess(sources: Source[]) {
     source.title = undefined;
     source.kind = undefined;
     source.defaultView = undefined;
+    source.defaultViewChecked = undefined;
   }
 }
 
@@ -125,18 +126,23 @@ export function needsAuthorization(error: unknown) {
 }
 
 // 응답이 요청한 소스와 일치할 때만 접근을 확인한다. 토큰 문제는 연결 전체를 처리하는 호출부에 전달한다.
-async function checkSourceAccess({ client, source }: { client: Client; source: Source }) {
+export async function checkSourceAccess({ client, source }: { client: Client; source: Source }) {
   try {
     const toolResult = await client.callTool({ name: 'notion-fetch', arguments: { id: source.address } }, undefined, { timeout: 12_000 });
     const details = toolResult.isError ? undefined : readSourceMetadata({ result: toolResult, source });
     source.state = toolResult.isError ? sourceFailureState(toolResult) : details ? 'readable' : 'error';
     source.title = details?.title;
     source.kind = details?.kind;
-    // 표 전체 주소면 첫 번째 보기를 기억해 그 보기로 읽는다. 찾지 못하면 기존처럼 분석에서 빠진다.
-    source.defaultView = source.viewIdentifier ? undefined : details?.defaultView;
+    // 표 전체 주소면 첫 번째 보기를 기억해 그 보기로 읽는다. 찾지 못하면 '확인했지만 탭 없음'으로 남겨 기존처럼 분석에서 빠진다.
+    // 조회 자체가 실패하면(권한·한도·시간 초과) 보기 확인을 하지 않은 것으로 두고, 접근 상태가 실패 이유를 알린다.
+    const tableAddress = source.state === 'readable' && !source.viewIdentifier && details?.kind !== 'page';
+    source.defaultView = tableAddress ? details?.defaultView : undefined;
+    source.defaultViewChecked = tableAddress || undefined;
   } catch (error) {
     if (needsAuthorization(error)) throw error;
     source.state = sourceFailureState(error);
+    source.defaultView = undefined;
+    source.defaultViewChecked = undefined;
   }
 }
 

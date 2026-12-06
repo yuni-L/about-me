@@ -13,6 +13,8 @@ export type Source = {
   kind?: 'page' | 'database' | 'data-source' | 'view';
   // 표 전체 주소일 때 접근 확인에서 찾은 첫 번째 보기(탭). 이 보기로 목록을 읽는다.
   defaultView?: SourceView;
+  // 표 전체 주소의 보기를 확인했는지. 확인했는데 보기가 없으면 다시 조회하지 않고 '탭 주소 필요'로 둔다.
+  defaultViewChecked?: boolean;
 };
 export type SourceView = { identifier: string; name?: string };
 
@@ -75,12 +77,7 @@ export function readToolPayloads(result: unknown) {
 
 // 응답이 요청한 소스를 가리키는지 확인할 때, 유효한 Notion 주소를 응답의 ID보다 우선한다.
 export function readSourceMetadata({ result, source }: { result: unknown; source: Pick<Source, 'address' | 'pageIdentifier'> }) {
-  return sourceMetadataFromPayloads({ payloads: readToolPayloads(result), source });
-}
-
-// 이미 풀어 둔 응답 문서 목록에서 같은 규칙으로 제목·종류·첫 번째 보기를 읽는다(분석 시작 때 보기를 다시 찾을 때도 쓴다).
-export function sourceMetadataFromPayloads({ payloads, source }: { payloads: Record<string, unknown>[]; source: Pick<Source, 'address' | 'pageIdentifier'> }) {
-  for (const document of payloads) {
+  for (const document of readToolPayloads(result)) {
     const returnedSource = parseSource(document.url);
     const returnedIdentifier = typeof document.id === 'string' ? normalizedIdentifier(document.id) : undefined;
     const matchesSource = returnedSource
@@ -121,13 +118,20 @@ function firstView(document: Record<string, unknown>): SourceView | undefined {
     if (view) return view;
   }
   if (typeof document.text !== 'string') return;
-  for (const block of document.text.matchAll(/<view\b([^>]*)>([\s\S]*?)(?:<\/view>|(?=<view\b))/gi)) {
+  // 닫는 태그가 없는 블록은 다음 <view> 앞이나 본문 끝까지를 한 블록으로 본다.
+  for (const block of document.text.matchAll(/<view\b([^>]*)>([\s\S]*?)(?:<\/view>|(?=<view\b)|$)/gi)) {
     const [, attributes, inner] = block;
     const identifier = normalizedIdentifier(attributes.match(viewIdentifierPattern)?.[1] ?? '');
     if (!identifier) continue;
-    const name = attributes.match(/\bname="([^"]+)"/)?.[1] ?? inner.match(/"name"\s*:\s*"((?:[^"\\]|\\.)*)"/)?.[1];
+    const name = attributes.match(/\bname="([^"]+)"/)?.[1] ?? jsonString(inner.match(/"name"\s*:\s*"((?:[^"\\]|\\.)*)"/)?.[1]);
     return { identifier, name: name?.trim() ? name.trim().slice(0, 160) : undefined };
   }
+}
+
+// 블록 안 JSON 문자열 값의 이스케이프(\" \\ \uXXXX 등)를 푼다. 풀 수 없으면 이름을 쓰지 않는다.
+function jsonString(raw?: string) {
+  if (raw === undefined) return;
+  try { return JSON.parse('"' + raw + '"') as string; } catch { return undefined; }
 }
 
 // 표 전체 주소를 첫 번째 보기 주소로 바꾼다. 목록 읽기는 기존 보기(view) 방식을 그대로 쓴다.

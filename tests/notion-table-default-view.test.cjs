@@ -16,6 +16,9 @@ const { parseSource, readSourceMetadata, sourceViewAddress } = require('../app/n
 const { readingExclusion } = require('../app/notion/reading-contract.ts');
 const { readNotionNotes } = require('../app/notion/reading-runtime.ts');
 const { summarizeSession } = require('../app/notion/session.ts');
+const { checkSourceAccess } = require('../app/notion/notion-client.ts');
+const { startReading } = require('../app/notion/reading-action.ts');
+const { loadConnections } = require('../app/notion/session-storage.ts');
 hooks.deregister();
 
 // 가상 표 ID와 보기 ID. 실제 Notion 페이지가 아니다.
@@ -89,36 +92,70 @@ test('목록 읽기는 표 전체 주소 대신 첫 번째 보기 주소로 기�
   assert.equal(sources[0].listComplete, true);
 });
 
-test('이 기능 전에 확인한 표 주소는 분석 시작 때 첫 번째 보기를 다시 찾아 그 보기로 읽는다', async () => {
-  const source = { ...tableSource(), kind: 'database' };
-  const calls = [];
-  const client = {
-    listTools: async () => ({ tools: [{ name: 'notion-query-data-sources', inputSchema: { properties: { data: { type: 'object' } } } }] }),
-    callTool: async ({ name, arguments: args }) => {
-      calls.push(name);
-      if (name === 'notion-fetch') {
-        return toolText({ metadata: { type: 'database' }, title: '가상 표', url: 'https://www.notion.so/' + tableId,
-          text: '<view url="{{view://' + secondViewId + '}}">{"name":"최근"}</view>' });
-      }
-      assert.equal(args.data.view_url, 'https://www.notion.so/' + tableId + '?v=' + secondViewId);
-      return { structuredContent: { results: [], has_more: false } };
-    },
-  };
-  const { sources } = await readNotionNotes({ client, sources: [source], signal: new AbortController().signal, status: { phase: 'list', listed: 0, processed: 0, total: 0 } });
-  assert.deepEqual(calls, ['notion-fetch', 'notion-query-data-sources']);
-  assert.deepEqual(source.defaultView, { identifier: secondViewId, name: '최근' });
-  assert.deepEqual(sources[0].issues, []);
+
+const viewText = (body) => toolText({ metadata: { type: 'database' }, title: '가상 표', url: 'https://www.notion.so/' + tableId, text: body });
+const fakeClient = (respond) => ({ callTool: async () => respond() });
+
+test('접근 확인에서 첫 번째 보기를 찾으면 바로 읽기 가능이고, 표 주소만 있어도 분석을 시작할 수 있다', async () => {
+  const source = { ...tableSource(), state: 'pending' };
+  await checkSourceAccess({ client: fakeClient(() => viewText('<view url="{{view://' + firstViewId + '}}">{"name":"독서 기록"}</view>')), source });
+  assert.equal(source.state, 'readable');
+  assert.deepEqual(source.defaultView, { identifier: firstViewId, name: '독서 기록' });
+  assert.equal(source.defaultViewChecked, true);
+  const [summary] = summarizeSession({ sources: [source], tokens: {} }).sources;
+  assert.equal(summary.readingExclusion, undefined);
+  // 게이트를 통과하면 그다음 검사(진행 중 작업)에서 멈추므로 실제 읽기는 시작되지 않는다.
+  const started = startReading({ session: { tokens: {}, busy: true, sources: [source] }, generator: {} });
+  assert.equal(started.message, '진행 중인 확인이 끝난 뒤 다시 시도해 주세요.');
+  const blocked = startReading({ session: { tokens: {}, busy: true, sources: [{ ...source, defaultView: undefined }] }, generator: {} });
+  assert.equal(blocked.message, '읽을 수 있는 Notion 탭 주소를 먼저 추가해 주세요.');
 });
 
-test('분석 시작 때도 보기를 찾지 못하면 기존처럼 탭 주소 필요로 빠진다', async () => {
-  const source = { ...tableSource(), kind: 'database' };
-  const client = {
-    listTools: async () => ({ tools: [{ name: 'notion-query-data-sources', inputSchema: { properties: { data: { type: 'object' } } } }] }),
-    callTool: async ({ name }) => {
-      if (name === 'notion-fetch') return toolText({ metadata: { type: 'database' }, title: '가상 표', url: 'https://www.notion.so/' + tableId, text: '<database></database>' });
-      throw new Error('보기가 없으면 목록 조회를 하지 않아야 한다');
-    },
-  };
-  const { sources } = await readNotionNotes({ client, sources: [source], signal: new AbortController().signal, status: { phase: 'list', listed: 0, processed: 0, total: 0 } });
-  assert.deepEqual(sources[0].issues, ['tab-required']);
+test('보기 조회가 권한·한도·시간 초과로 실패하면 탭 없음이 아니라 접근 미확인으로 두고, 이전 보기를 지운다', async () => {
+  for (const [name, respond, state] of [
+    ['권한 거절', () => ({ isError: true, content: [{ type: 'text', text: 'object_not_found' }] }), 'unavailable'],
+    ['요청 한도', () => ({ isError: true, content: [{ type: 'text', text: 'rate_limited' }] }), 'error'],
+    ['시간 초과', () => { throw new Error('Request timed out'); }, 'error'],
+  ]) {
+    const source = { ...tableSource(), defaultView: { identifier: firstViewId, name: '이전 탭' }, defaultViewChecked: true };
+    await checkSourceAccess({ client: fakeClient(respond), source });
+    assert.equal(source.state, state, name);
+    assert.equal(source.defaultView, undefined, name);
+    assert.equal(source.defaultViewChecked, undefined, name);
+    assert.equal(readingExclusion({ ...source, isViewLink: false, readsDefaultView: Boolean(source.defaultView) }), 'access-unconfirmed', name);
+  }
+});
+
+test('확인했지만 보기가 없는 표 주소는 확인 표시를 남기고, 저장 복원 때 다시 대기로 돌리지 않는다', async () => {
+  const source = { ...tableSource(), state: 'pending' };
+  await checkSourceAccess({ client: fakeClient(() => viewText('<database></database>')), source });
+  assert.equal(source.state, 'readable');
+  assert.equal(source.defaultView, undefined);
+  assert.equal(source.defaultViewChecked, true);
+  assert.equal(readingExclusion({ ...source, isViewLink: false }), 'tab-required');
+});
+
+test('보기 확인 전에 저장된 표 주소는 복원 때 대기로 돌려 첫 확인에서 보기를 찾고, 확인된 표·탭 주소는 그대로 둔다', () => {
+  const { writeFileSync } = require('node:fs');
+  const { join } = require('node:path');
+  const sourceId = (digit) => digit.repeat(8) + '-1111-4111-8111-111111111111';
+  const sources = [
+    { identifier: sourceId('1'), address: 'https://www.notion.so/' + tableId, state: 'readable', kind: 'database' },
+    { identifier: sourceId('2'), address: 'https://www.notion.so/' + tableId, state: 'readable', kind: 'database', defaultViewChecked: true },
+    { identifier: sourceId('3'), address: 'https://www.notion.so/' + tableId + '?v=' + firstViewId, state: 'readable', kind: 'view' },
+    { identifier: sourceId('4'), address: 'https://www.notion.so/' + tableId, state: 'readable', kind: 'page' },
+  ];
+  writeFileSync(join(process.env.ABOUT_ME_STATE_DIR, 'connections.json'), JSON.stringify({ version: 1, sessions: [{
+    identifier: '99999999-1111-4999-8999-999999999999', callbackAddress: 'http://127.0.0.1:3000/api/notion/callback',
+    expiresAt: Date.now() + 60_000, reconnect: false, sources,
+  }] }), { mode: 0o600 });
+  const [session] = loadConnections();
+  assert.deepEqual(session.sources.map(({ state }) => state), ['pending', 'readable', 'readable', 'readable']);
+});
+
+test('보기 이름의 JSON 이스케이프를 풀고, 닫는 태그가 없는 마지막 <view> 블록도 읽는다', () => {
+  const escaped = readSourceMetadata({ result: viewText('<view url="{{view://' + firstViewId + '}}">{"name":"독서 \\"기록\\" \\u2014 2025"}</view>'), source: tableSource() });
+  assert.equal(escaped.defaultView.name, '독서 "기록" — 2025');
+  const unclosed = readSourceMetadata({ result: viewText('<views>\n<view url="{{view://' + secondViewId + '}}">\n{"name":"마지막 탭"}'), source: tableSource() });
+  assert.deepEqual(unclosed.defaultView, { identifier: secondViewId, name: '마지막 탭' });
 });

@@ -3,7 +3,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { needsAuthorization } from './notion-client';
 import { readingExclusion } from './reading-contract';
 import type { BodyFailure, BodyFormatFailure, BodyReadingReport, ReadNote, ReadingIssue, ReadingSource, ReadingStatus } from './reading-contract';
-import { normalizedIdentifier, parseSource, readToolPayloads, resultObject, sourceFailureState, sourceMetadataFromPayloads, sourceViewAddress } from './source';
+import { normalizedIdentifier, parseSource, readToolPayloads, resultObject, sourceFailureState, sourceViewAddress } from './source';
 import type { Source } from './source';
 
 type Member = { identifier: string; sourceIdentifiers: string[]; row: Record<string, unknown> };
@@ -297,14 +297,8 @@ export async function readNotionNotes({ client, sources, signal, status }: {
 }) {
   const members = new Map<string, Member>();
   const read = createReader({ client, signal });
-  // 이 기능 전에 접근을 확인한 표 전체 주소는 첫 번째 보기가 비어 있다. 목록을 읽기 전에 한 번 조회해 채운다.
-  for (const source of sources) {
-    if (source.state !== 'readable' || source.viewIdentifier || source.defaultView || source.kind === 'page') continue;
-    const fetched = await read('notion-fetch', { id: source.address });
-    if (!fetched.failure) source.defaultView = sourceMetadataFromPayloads({ payloads: fetched.payloads, source })?.defaultView;
-  }
   const sourceResults = sources.map((source): ReadingSource => {
-    const excluded = readingExclusion({ ...source, isViewLink: Boolean(source.viewIdentifier), readsDefaultView: Boolean(source.defaultView) });
+    const excluded = readingExclusion({ ...source, isViewLink: Boolean(source.viewIdentifier), readsDefaultView: !source.viewIdentifier && Boolean(source.defaultView) });
     return { identifier: source.identifier, listed: 0, listComplete: false, tabScopeUnverified: !excluded, issues: excluded ? [excluded] : [] };
   });
   let toolCursor: string | undefined;

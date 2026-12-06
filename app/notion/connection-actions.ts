@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { checkSources, startAuthorization } from './notion-client';
+import { cancelReading, startReading } from './reading-action';
+import { claudeDiscoveryGenerator } from './discovery-generator';
 import { createSession, runSessionWork } from './session';
 import type { NotionSession } from './session';
 import { maximumSources, parseSource } from './source';
@@ -67,6 +69,9 @@ export async function executeConnectionAction({ input, existingSession, origin }
   existingSession?: NotionSession;
   origin: string;
 }) {
+  if (input.action === 'cancel-reading' && existingSession) {
+    return cancelReading({ session: existingSession, identifier: input.identifier });
+  }
   if (existingSession?.busy) {
     return { session: existingSession, status: 409, message: '진행 중인 확인이 끝난 뒤 다시 시도해 주세요.' };
   }
@@ -79,6 +84,11 @@ export async function executeConnectionAction({ input, existingSession, origin }
 
   const session = existingSession;
   if (!session) return { status: 400, message: '연결 설정을 다시 열어 주세요.' };
+
+  if (action === 'start-reading') {
+    if (!process.env.ANTHROPIC_API_KEY?.trim()) return { session, status: 409, message: '분석 설정이 필요해요.' };
+    return startReading({ session, generator: claudeDiscoveryGenerator });
+  }
 
   if (action === 'remove' || action === 'retry') {
     const source = session.sources.find(({ identifier }) => identifier === sourceIdentifier);

@@ -241,6 +241,16 @@
 
 .sourceStatus { font-size: .875rem; }
 .reason { grid-column: 1 / -1; font-size: .875rem; }
+.readingNote { grid-column: 1 / -1; margin: 0; color: var(--faint); font-size: .875rem; line-height: 1.6; }
+.laterScope { font-size: .8125rem; }
+.readingSources { display: grid; gap: .15rem; margin: .2rem 0 0; padding: 0; list-style: none; color: var(--sub); font-size: .875rem; }
+.readingResult {
+  position: relative;
+  display: grid;
+  gap: .3rem;
+  padding: 18px var(--paper-edge) 0 var(--paper-margin);
+  border-top: 1px solid var(--line);
+}
 
 .source[data-failure='true']::before {
   position: absolute;
@@ -355,3 +365,22 @@
   }
   .connectionAction button { width: 100%; }
 }
+
+.finding {
+  position: relative;
+  display: grid;
+  gap: .45rem;
+  padding: 22px var(--paper-edge) 22px var(--paper-margin);
+  border-top: 1px solid var(--line);
+}
+.findingLabel { margin: 0; color: var(--accent); font-size: .8125rem; font-weight: 700; letter-spacing: .04em; }
+.finding h3 { margin: 0; font-size: 1.15rem; line-height: 1.45; }
+.findingSummary { margin: 0; color: var(--ink); line-height: 1.75; }
+.findingEvidence { display: grid; gap: .1rem; margin: .2rem 0 0; padding: 0; list-style: none; font-size: .875rem; }
+.findingEvidence { counter-reset: none; }
+.findingEvidence li { display: grid; gap: .1rem; padding-block: .35rem; }
+.findingEvidence q { color: var(--ink); line-height: 1.7; }
+.findingMeta { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.findingEmpty { padding: 14px var(--paper-edge) 0 var(--paper-margin); }
+.findingEvidence a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 700; }
+.findingDate { color: var(--sub); font-variant-numeric: tabular-nums; }

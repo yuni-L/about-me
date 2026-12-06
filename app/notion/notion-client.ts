@@ -99,6 +99,7 @@ export async function finishAuthorization({ session, parameters }: { session: No
   });
   if (result !== 'AUTHORIZED' || !session.tokens) return 'invalid';
   session.reconnect = false;
+  session.latestReading = undefined;
   resetSourceAccess(session.sources);
   return 'connected';
 }
@@ -112,7 +113,7 @@ function resetSourceAccess(sources: Source[]) {
   }
 }
 
-function needsAuthorization(error: unknown) {
+export function needsAuthorization(error: unknown) {
   return error instanceof UnauthorizedError
     || (error instanceof Error && ['InvalidGrantError', 'InvalidTokenError', 'InvalidClientError'].includes(error.constructor.name));
 }
@@ -131,26 +132,40 @@ async function checkSourceAccess({ client, source }: { client: Client; source: S
   }
 }
 
-// 한 MCP 연결로 요청받은 소스만 순회하며, 작업이 끝나면 연결을 닫는다.
-export async function checkSources({ session, sources }: { session: NotionSession; sources: Source[] }) {
-  if (!session.tokens || !sources.length) return;
+// 기존 OAuth 연결을 재사용하며 취소하거나 작업이 끝나면 MCP 연결을 닫는다.
+export async function withNotionClient<Result>({ session, signal, run }: {
+  session: NotionSession; signal?: AbortSignal; run: (client: Client) => Promise<Result>;
+}) {
+  signal?.throwIfAborted();
   const transport = new StreamableHTTPClientTransport(endpoint, {
-    authProvider: createNotionOAuthProvider({ session }), fetch: notionFetch,
+    authProvider: createNotionOAuthProvider({ session }), fetch: (input, options) => notionFetch(input, {
+      ...options, signal: signal && options?.signal ? AbortSignal.any([signal, options.signal]) : signal ?? options?.signal,
+    }),
   });
   const client = new Client({ name: 'about-me', version: '0.1.0' });
   try {
-    await client.connect(transport, { timeout: 12_000 });
-    for (const source of sources) await checkSourceAccess({ client, source });
+    await client.connect(transport, { timeout: 12_000, signal });
+    return await run(client);
   } catch (error) {
-    // 공유 토큰이 무효면 세션 전체를 재연결 상태로 전환한다. 그 외 연결 오류는 이번 확인 대상에 표시한다.
-    if (needsAuthorization(error) || !session.tokens) {
+    if (!signal?.aborted && (needsAuthorization(error) || !session.tokens)) {
       session.tokens = undefined;
       session.reconnect = true;
       resetSourceAccess(session.sources);
-    } else {
-      for (const source of sources) source.state = 'error';
     }
+    throw error;
   } finally {
     await client.close().catch(() => undefined);
+  }
+}
+
+// 한 MCP 연결로 요청받은 소스만 접근 확인한다.
+export async function checkSources({ session, sources }: { session: NotionSession; sources: Source[] }) {
+  if (!session.tokens || !sources.length) return;
+  try {
+    await withNotionClient({ session, run: async (client) => {
+      for (const source of sources) await checkSourceAccess({ client, source });
+    } });
+  } catch {
+    if (session.tokens) for (const source of sources) source.state = 'error';
   }
 }

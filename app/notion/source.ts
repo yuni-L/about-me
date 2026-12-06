@@ -1,3 +1,5 @@
+import type { ReadingIssue, ReadingResult, ReadingStatus } from './reading-contract';
+
 export const maximumSources = 20;
 
 export type Source = {
@@ -20,7 +22,7 @@ const notionSourceKinds = new Map<string, NonNullable<Source['kind']>>([
   ['dataSource', 'data-source'],
 ]);
 
-function normalizedIdentifier(value: string) {
+export function normalizedIdentifier(value: string) {
   return identifierPattern.test(value) ? value.replaceAll('-', '').toLowerCase() : undefined;
 }
 
@@ -48,12 +50,12 @@ export function parseSource(value: unknown) {
   }
 }
 
-function resultObject(value: unknown): Record<string, unknown> | undefined {
+export function resultObject(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
 // MCP 응답에서 구조화된 본문과 JSON으로 인코딩된 텍스트를 문서 후보로 모은다.
-function readToolPayloads(result: unknown) {
+export function readToolPayloads(result: unknown) {
   const envelope = resultObject(result);
   if (!envelope || envelope.isError) return [];
   const candidates = [resultObject(envelope.structuredContent)];
@@ -87,17 +89,21 @@ export function readSourceMetadata({ result, source }: { result: unknown; source
   }
 }
 
-export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier'> & { isViewLink: boolean };
+export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier'> & { isViewLink: boolean; readingExclusion?: ReadingIssue };
 export type ConnectionSummary = {
   connection: 'disconnected' | 'connected' | 'expired';
   sources: SourceSummary[];
   busy: boolean;
+  analysisConfigured?: boolean;
+  reading?: ReadingStatus;
+  latestReading?: ReadingResult;
 };
 
 export type ConnectionAction =
   | { action: 'add'; address: string }
   | { action: 'remove' | 'retry' | 'reauthorize'; identifier: string }
-  | { action: 'connect' | 'verify-pending' };
+  | { action: 'cancel-reading'; identifier: string }
+  | { action: 'connect' | 'verify-pending' | 'start-reading' };
 
 export type ConnectionResponse = ConnectionSummary & {
   message?: string;

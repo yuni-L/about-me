@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { readingActive } from './reading-contract';
 import type { ConnectionAction, ConnectionResponse, ConnectionSummary } from './source';
 
 const initialSummary: ConnectionSummary = { connection: 'disconnected', sources: [], busy: false };
+const readingPollInterval = 1500;
 const connectionMessages: Record<string, string> = {
   invalid: 'Notion 연결 요청이 만료됐거나 현재 브라우저의 요청과 일치하지 않아요. 다시 연결해 주세요.',
   denied: 'Notion 승인이 취소됐어요. 추가한 링크는 남아 있어요.',
@@ -16,6 +18,8 @@ const actionProgress: Record<ConnectionAction['action'], string> = {
   remove: '소스 제거 중',
   retry: '소스 접근 다시 확인 중',
   'verify-pending': '추가한 소스 접근 확인 중',
+  'start-reading': '독서노트 분석 시작하는 중',
+  'cancel-reading': '분석 취소 요청 중',
 };
 
 // 현재 연결 상태를 불러오고 주소 추가·접근 확인·OAuth 이동 요청을 한곳에서 관리한다.
@@ -24,9 +28,13 @@ export function useNotionConnection() {
   const [activity, setActivity] = useState('연결 상태 확인 중');
   const [notice, setNotice] = useState('');
   const activeRequest = useRef<AbortController | null>(null);
+  // 요청 순서 번호. 먼저 보낸 요청의 응답이 늦게 도착하면 더 최근 응답을 덮지 않도록 버린다.
+  const issuedSequence = useRef(0);
+  const appliedSequence = useRef(0);
 
   // 초기 조회와 사용자 액션에 같은 응답 처리를 적용한다. 취소된 응답은 화면에 반영하기 전에 걸러낸다.
   const requestConnection = useCallback(async ({ action, signal }: { action?: ConnectionAction; signal: AbortSignal }) => {
+    const sequence = ++issuedSequence.current;
     const response = await fetch('/api/notion', {
       method: action ? 'POST' : 'GET',
       headers: action ? { 'Content-Type': 'application/json' } : undefined,
@@ -37,8 +45,11 @@ export function useNotionConnection() {
     });
     const connectionResponse: ConnectionResponse = await response.json();
     signal.throwIfAborted();
-    setSummary(connectionResponse);
-    if (connectionResponse.message) setNotice(connectionResponse.message);
+    if (sequence > appliedSequence.current) {
+      appliedSequence.current = sequence;
+      setSummary(connectionResponse);
+      if (connectionResponse.message) setNotice(connectionResponse.message);
+    }
     return { accepted: response.ok, connectionResponse };
   }, []);
 
@@ -101,6 +112,33 @@ export function useNotionConnection() {
   }, [requestConnection, runRequest]);
 
   // 승인 URL을 받으면 브라우저가 Notion으로 이동할 때까지 잠금을 유지해 중복 승인을 막는다.
+  // 분석이 진행 중이면 서버 상태를 주기적으로 다시 읽는다. 사용자 요청이 진행 중인 동안에는 그 응답을 기다린다.
+  const readingIdentifier = readingActive(summary.reading) ? summary.reading?.identifier : undefined;
+  useEffect(() => {
+    if (!readingIdentifier) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let failures = 0;
+    const poll = async () => {
+      if (!activeRequest.current) {
+        try {
+          await requestConnection({ signal: controller.signal });
+          failures = 0;
+        } catch {
+          if (controller.signal.aborted) return;
+          failures += 1;
+          if (failures === 3) setNotice('분석 진행 상태를 불러오지 못하고 있어요. 연결을 확인하면 이어서 표시해요.');
+        }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(poll, readingPollInterval);
+    };
+    timer = setTimeout(poll, readingPollInterval);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [readingIdentifier, requestConnection]);
+
   function submitConnectionAction({ action, onAccepted, onSettled }: {
     action: ConnectionAction; onAccepted?: () => void; onSettled?: () => void;
   }) {

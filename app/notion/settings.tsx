@@ -109,9 +109,9 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
   const returnTo = view === 'sources' ? { returnPath: '/sources' as const } : {};
   const sourceLabels = summary.sources.map((source, index) => ({ identifier: source.identifier, name: sourceNames[index] }));
 
-  // 홈('/')은 항상 발견 홈이다. 결과·진행·실패가 없으면 빈 상태와 연결 버튼을, 노트 종이는 '/sources'에서만 보여준다.
+  // 홈은 연결과 분석 상태에 맞는 행동을 보여준다. 노트 종이는 '/sources'에서만 보여준다.
   if (view === 'home') {
-    return <DiscoveryScreen result={latest} scope={summary.latestScope} reading={reading} isReading={isReading} notice={notice} activity={activity}
+    return <DiscoveryScreen connected={connected} result={latest} scope={summary.latestScope} reading={reading} isReading={connected && isReading} notice={notice} activity={activity}
       startEnabled={startEnabled} startReason={startReason} analysisConfigured={summary.analysisConfigured} sourceNames={sourceLabels}
       onStart={startReading} onCancel={cancelReading} />;
   }
@@ -308,16 +308,17 @@ function ReadingPanel({ reading, hasResult, scopeChanged: changed, isReading, st
   </>;
 }
 
-function ReadingButton({ reading, isReading, startEnabled, hasResult, scopeChanged: changed = false, onStart, onCancel, small = false }: {
-  reading?: ReadingStatus; isReading: boolean; startEnabled: boolean; hasResult: boolean; scopeChanged?: boolean; small?: boolean;
+// 첫 분석만 주 버튼으로 표시한다. 결과가 있으면 질문이 첫 행동이다.
+function ReadingButton({ reading, isReading, startEnabled, hasResult, scopeChanged: changed = false, onStart, onCancel }: {
+  reading?: ReadingStatus; isReading: boolean; startEnabled: boolean; hasResult: boolean; scopeChanged?: boolean;
   onStart: () => void; onCancel: (identifier: string) => void;
 }) {
   if (isReading && reading) {
-    return <button type="button" className={small ? styles.barButton : undefined} disabled={reading.phase === 'cancelling'} onClick={() => onCancel(reading.identifier)}>
+    return <button type="button" className={styles.barButton} disabled={reading.phase === 'cancelling'} onClick={() => onCancel(reading.identifier)}>
       {reading.phase === 'cancelling' ? '취소하는 중' : '취소'}
     </button>;
   }
-  return <button className={styles.primary + (small ? ' ' + styles.barButton : '')} type="button" disabled={!startEnabled} onClick={onStart}>
+  return <button className={hasResult ? styles.barButton : styles.barButton + ' ' + styles.primary} type="button" disabled={!startEnabled} onClick={onStart}>
     {startLabel({ hasResult, scopeChanged: changed })}
   </button>;
 }
@@ -330,8 +331,8 @@ function discoveriesOf(result: ReadingResult): Discovery[] {
 
 // 분석 결과가 있을 때의 홈. 요약 바(분석 범위·시각과 다시 분석·소스 관리), 범위 안내 한 번, 발견 목록 순서로 보여준다.
 // 분석 진행·실패·취소는 요약 바 자리에서 한 줄로 알리고, 새 결과로 바뀌기 전까지 마지막 발견을 유지한다.
-function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel }: {
-  result?: ReadingResult; scope?: ResultScope; reading?: ReadingStatus; isReading: boolean; notice: string; activity: string;
+function DiscoveryScreen({ connected, result, scope, reading, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel }: {
+  connected: boolean; result?: ReadingResult; scope?: ResultScope; reading?: ReadingStatus; isReading: boolean; notice: string; activity: string;
   startEnabled: boolean; startReason: string; analysisConfigured?: boolean; sourceNames: Array<{ identifier: string; name: string }>;
   onStart: () => void; onCancel: (identifier: string) => void;
 }) {
@@ -354,12 +355,12 @@ function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, 
         <div className={styles.summaryText}>
           {alert ? <p className={styles.summaryAlert} role="alert">{alert}</p>
             : <p>{status || (result ? resultSummary({ result, scope }) : '')}</p>}
-          {!isReading && !alert && !startEnabled && startReason && <p className={styles.summaryReason}>{startReason}</p>}
+          {result && !isReading && !alert && !startEnabled && startReason && <p className={styles.summaryReason}>{startReason}</p>}
         </div>
         <div className={styles.summaryActions}>
+          {result && <Link className={styles.barLink + ' ' + styles.primaryLink} href="/ask">독서노트에 질문하기</Link>}
           {(result || isReading) && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={Boolean(result)}
-            scopeChanged={scopeChanged(scope)} small onStart={onStart} onCancel={onCancel} />}
-          {result && <Link className={styles.barLink} href="/ask">독서노트에 질문하기</Link>}
+            scopeChanged={scopeChanged(scope)} onStart={onStart} onCancel={onCancel} />}
           {(result || isReading) && <Link className={styles.barLink} href="/sources">독서노트 관리</Link>}
         </div>
         <p className={styles.screenReaderOnly} role="status">{alert ? '' : status}</p>
@@ -375,10 +376,14 @@ function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, 
       {result && (discoveries.length ? <DiscoveryContent result={result} discoveries={discoveries} removedSources={scope?.removedSourceIdentifiers ?? []} />
         : analysisConfigured !== false && <p className={styles.discoveryEmpty}>근거가 충분한 발견을 찾지 못했어요.</p>)}
       {!result && !isReading && <div className={styles.emptyHome}>
-        <p>아직 발견이 없어요. 독서노트를 연결하면 관심사와 생각의 흐름을 찾아 드려요.</p>
+        <p>{connected ? '아직 발견이 없어요. 독서노트를 분석하면 관심사와 생각의 흐름을 찾아 드려요.'
+          : '아직 발견이 없어요. 독서노트를 연결하면 관심사와 생각의 흐름을 찾아 드려요.'}</p>
+        {connected && !startEnabled && startReason && <p className={styles.summaryReason}>{startReason}</p>}
         <div className={styles.summaryActions}>
-          <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">독서노트 연결하기</Link>
-          <Link className={styles.barLink} href="/ask">독서노트에 질문하기</Link>
+          {connected ? <>
+            <ReadingButton isReading={false} hasResult={false} startEnabled={startEnabled} onStart={onStart} onCancel={onCancel} />
+            <Link className={styles.barLink} href="/sources">독서노트 관리</Link>
+          </> : <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">독서노트 연결하기</Link>}
         </div>
       </div>}
     </main>

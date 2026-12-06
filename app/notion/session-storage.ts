@@ -38,9 +38,13 @@ const reading = z.object({
   finding: finding.optional(), findings: z.array(finding).optional(), usage: usage.optional(),
   bodyReport: z.object({ failures: failureCounts, formatFailures: failureCounts.optional(), recoveredSubtrees: z.number().int().nonnegative() }).optional(),
 });
-const storedResult = z.object({
-  version: z.literal(1), sessionIdentifier, credentialRevision: sessionIdentifier.optional(), latest: reading,
+const savedReading = z.object({
+  sessionIdentifier, credentialRevision: sessionIdentifier.optional(), latest: reading,
 });
+const storedResults = z.discriminatedUnion('version', [
+  savedReading.extend({ version: z.literal(1) }),
+  z.object({ version: z.literal(2), sessions: z.array(savedReading).max(32) }),
+]);
 
 function outsideRepository(target: string) {
   const distance = relative(realpathSync(process.cwd()), target);
@@ -105,34 +109,50 @@ export function saveConnections(sessions: Iterable<NotionSession>) {
   writeState({ name: 'connections.json', value: storedConnections.parse({ version: 1, sessions: active }) });
 }
 
-export function saveReading({ session, latest }: { session: NotionSession; latest: ReadingResult }) {
+function readSavedReadings() {
+  const state = storedResults.safeParse(readState('last-reading.json'));
+  if (!state.success) return [];
+  // 기존 단일 결과 파일도 그대로 읽어 다음 저장 때 세션별 형식으로 옮긴다.
+  return state.data.version === 1 ? [savedReading.parse(state.data)] : state.data.sessions;
+}
+
+export function saveReading({ session, latest, activeIdentifiers }: {
+  session: NotionSession; latest: ReadingResult; activeIdentifiers: ReadonlySet<string>;
+}) {
   // 스키마가 허용하는 필드만 남겨 본문·모델 요청·API 키가 디스크에 섞이지 않게 한다.
-  writeState({ name: 'last-reading.json', value: storedResult.parse({
-    version: 1, sessionIdentifier: session.identifier, credentialRevision: session.credentialRevision, latest,
+  const activeReadings = readSavedReadings().filter((entry) => activeIdentifiers.has(entry.sessionIdentifier)
+    && entry.sessionIdentifier !== session.identifier);
+  writeState({ name: 'last-reading.json', value: storedResults.parse({
+    version: 2, sessions: [...activeReadings, {
+      sessionIdentifier: session.identifier, credentialRevision: session.credentialRevision, latest,
+    }],
   }) });
 }
 
 // 이전 메모리 전용 버전에서 이어 온 정상 결과를 첫 새 분석 전에 한 번 이관한다.
-export function preservePreviousReading(session: NotionSession) {
+export function preservePreviousReading({ session, activeIdentifiers }: {
+  session: NotionSession; activeIdentifiers: ReadonlySet<string>;
+}) {
   const latest = session.latestReading;
   if (!latest) return;
-  const existing = storedResult.safeParse(readState('last-reading.json'));
-  if (!existing.success) saveReading({ session, latest });
+  const exists = readSavedReadings().some((entry) => entry.sessionIdentifier === session.identifier
+    && entry.credentialRevision === session.credentialRevision);
+  if (!exists) saveReading({ session, latest, activeIdentifiers });
 }
 
 // 디스크의 URL은 다시 정규화하고, 결과는 같은 연결의 현재 범위 안에서만 복원한다.
 export function loadConnections(): NotionSession[] {
   const parsed = storedConnections.safeParse(readState('connections.json'));
   if (!parsed.success) return [];
-  const result = storedResult.safeParse(readState('last-reading.json'));
+  const results = new Map(readSavedReadings().map((entry) => [entry.sessionIdentifier, entry]));
   return parsed.data.sessions.flatMap((entry) => {
     if (entry.expiresAt <= Date.now()) return [];
     const sources = entry.sources.flatMap((source) => {
       const canonical = parseSource(source.address);
       return canonical ? [{ ...source, ...canonical }] : [];
     });
-    const matchingResult = result.success && result.data.sessionIdentifier === entry.identifier
-      && result.data.credentialRevision === entry.credentialRevision && entry.tokens ? result.data.latest : undefined;
+    const result = results.get(entry.identifier);
+    const matchingResult = result && result.credentialRevision === entry.credentialRevision && entry.tokens ? result.latest : undefined;
     const sourceIdentifiers = new Set(sources.map(({ identifier }) => identifier));
     const validNotes = matchingResult?.notes.every((note) =>
       parseSource(note.address)?.pageIdentifier === note.identifier && note.sourceIdentifiers.length > 0

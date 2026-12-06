@@ -1,6 +1,7 @@
 import type { ReadingIssue, ReadingResult, ReadingStatus } from './reading-contract';
 
 export const maximumSources = 20;
+export const connectionStorageWarning = '연결 설정을 파일에 보관하지 못했어요. 앱을 다시 열면 이 변경이 사라질 수 있어요.';
 
 export type Source = {
   identifier: string;

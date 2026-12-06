@@ -94,13 +94,17 @@ export async function finishAuthorization({ session, parameters }: { session: No
   const code = parameters.get('code');
   const issuer = parameters.get('iss');
   if (!code || code.length > 4096 || (issuer && issuer !== notionOrigin)) return 'invalid';
+  const alreadyConnected = Boolean(session.tokens);
   const result = await auth(createNotionOAuthProvider({ session, authorization }), {
     serverUrl: endpoint, authorizationCode: code, fetchFn: notionFetch,
   });
   if (result !== 'AUTHORIZED' || !session.tokens) return 'invalid';
   session.reconnect = false;
-  session.credentialRevision = randomUUID();
-  session.latestReading = undefined;
+  // 이미 연결된 세션에서 권한을 다시 승인할 때 기존 결과는 범위 재확인 뒤 다시 보여준다.
+  if (!alreadyConnected) {
+    session.credentialRevision = randomUUID();
+    session.latestReading = undefined;
+  }
   resetSourceAccess(session.sources);
   return 'connected';
 }

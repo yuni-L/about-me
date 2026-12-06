@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readingActive } from './reading-contract';
+import { connectionStorageWarning } from './source';
 import type { ConnectionAction, ConnectionResponse, ConnectionSummary } from './source';
 
 const emptySummary: ConnectionSummary = { connection: 'disconnected', sources: [], busy: false };
@@ -81,10 +82,13 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
     // 콜백 결과를 읽은 뒤 URL에서 지워 새로고침 때 같은 안내가 다시 뜨지 않게 한다.
     const address = new URL(window.location.href);
     const connectionResult = address.searchParams.get('connection');
-    if (connectionResult) {
+    const storageResult = address.searchParams.get('connection-storage');
+    if (connectionResult !== null || storageResult !== null) {
       address.searchParams.delete('connection');
-      window.history.replaceState(null, '', address.pathname + address.search);
-      if (Object.hasOwn(connectionMessages, connectionResult)) setNotice(connectionMessages[connectionResult]);
+      address.searchParams.delete('connection-storage');
+      window.history.replaceState(null, '', address.pathname + address.search + address.hash);
+      if (connectionResult === 'connected' && storageResult === 'failed') setNotice(connectionStorageWarning);
+      else if (connectionResult && Object.hasOwn(connectionMessages, connectionResult)) setNotice(connectionMessages[connectionResult]);
     }
 
     // 뒤로가기로 승인 전 화면이 복원되면 이전 요청 잠금이 남을 수 있어 현재 세션을 다시 불러온다.

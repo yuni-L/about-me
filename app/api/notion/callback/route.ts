@@ -20,9 +20,12 @@ export async function GET(request: NextRequest) {
         session,
         run: () => finishAuthorization({ session, parameters: request.nextUrl.searchParams }),
       });
-      if (status === 'connected') persistConnections();
     } catch {
       status = 'failed';
+    }
+    if (status === 'connected') {
+      // 이미 발급받은 토큰은 메모리에서 사용할 수 있으므로 디스크 저장 실패와 연결 실패를 구분한다.
+      try { persistConnections(); } catch { page.searchParams.set('connection-storage', 'failed'); }
     }
   }
 

@@ -4,8 +4,7 @@ import { withNotionClient } from './notion-client';
 import { readingActive, readingExclusion } from './reading-contract';
 import type { DiscoveryGenerator, ReadingStatus } from './reading-contract';
 import { readNotionNotes } from './reading-runtime';
-import { persistCompletedReading, persistConnections } from './session';
-import { preservePreviousReading } from './session-storage';
+import { persistCompletedReading, persistConnections, persistPreviousReading } from './session';
 import type { NotionSession } from './session';
 
 const runtime = globalThis as typeof globalThis & { aboutMeReadingRuns?: Map<string, AbortController> };
@@ -51,6 +50,10 @@ async function performReading({ session, status, controller, generator }: {
     }
   } finally {
     if (controllers.get(session.identifier) === controller) {
+      // 읽기 도중 갱신한 토큰은 작업 실패나 취소와 별개로 다음 실행에서도 사용한다.
+      if (session.tokens && (status.phase === 'failed' || status.phase === 'cancelled')) {
+        try { persistConnections(); } catch { /* 읽기 결과의 실패 또는 취소 상태를 유지한다. */ }
+      }
       controllers.delete(session.identifier);
       session.busy = false;
     }
@@ -65,7 +68,7 @@ export function startReading({ session, generator }: { session: NotionSession; g
   if (session.busy) return { session, status: 409, message: '진행 중인 확인이 끝난 뒤 다시 시도해 주세요.' };
   try {
     persistConnections();
-    preservePreviousReading(session);
+    persistPreviousReading(session);
   } catch {
     return { session, status: 503, message: '분석 결과를 보관할 저장 위치를 열지 못했어요.' };
   }

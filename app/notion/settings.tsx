@@ -318,7 +318,7 @@ function DiscoveryHome({ result }: { result: ReadingResult }) {
       {interests.length > 0 && <div className={styles.discoveryBlock}>
         <h3>반복 관심사</h3>
         <ul className={styles.interestList}>
-          {interests.map((discovery) => <li key={discovery.title}>
+          {interests.map((discovery, index) => <li key={index + ':' + discovery.title}>
             <details className={styles.interest}>
               <summary>
                 <span className={styles.interestTitle}>{discovery.title}</span>
@@ -335,7 +335,7 @@ function DiscoveryHome({ result }: { result: ReadingResult }) {
       </div>}
       {shifts.length > 0 && <div className={styles.discoveryBlock}>
         <h3>생각의 흐름</h3>
-        {shifts.map((discovery) => <article key={discovery.title} className={styles.shift}>
+        {shifts.map((discovery, index) => <article key={index + ':' + discovery.title} className={styles.shift}>
           <h4>{discovery.title}</h4>
           <p className={styles.findingSummary}>{discovery.summary}</p>
           <EvidenceList evidence={discovery.evidence} label={discovery.title + ' 시점별 기록'} timeline />
@@ -362,7 +362,8 @@ function EvidenceList({ evidence, label, timeline = false }: {
 function readingProgress(reading: ReadingStatus) {
   if (reading.phase === 'cancelling') return '분석을 취소하는 중이에요.';
   if (reading.phase === 'list') return '목록 읽기 · ' + reading.listed + '건';
-  if (reading.phase === 'analyzing') return '발견 만드는 중 · 기록 ' + reading.total + '건';
+  // 분석 단계에는 실제로 본문을 읽은 건수를 보여준다. 이전 서버 응답처럼 read가 없으면 목록 건수로 대신한다.
+  if (reading.phase === 'analyzing') return '발견 만드는 중 · 기록 ' + (reading.read ?? reading.total) + '건';
   return '본문 읽기 · ' + reading.processed + ' / ' + reading.total;
 }
 

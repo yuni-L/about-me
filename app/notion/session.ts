@@ -3,7 +3,7 @@ import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { readingExclusion } from './reading-contract';
 import type { ReadingResult, ReadingStatus } from './reading-contract';
-import { loadConnections, saveConnections, saveReading } from './session-storage';
+import { loadConnections, preservePreviousReading, saveConnections, saveReading } from './session-storage';
 import type { ConnectionSummary, Source } from './source';
 
 export const notionSessionCookie = 'about-me-notion-browser';
@@ -48,11 +48,20 @@ export function persistConnections() {
   saveConnections(sessions.values());
 }
 
+function activeSessionIdentifiers() {
+  const now = Date.now();
+  return new Set([...sessions.values()].filter((session) => session.expiresAt > now).map((session) => session.identifier));
+}
+
+export function persistPreviousReading(session: NotionSession) {
+  preservePreviousReading({ session, activeIdentifiers: activeSessionIdentifiers() });
+}
+
 // 파일이 정상적으로 교체된 뒤에만 메모리의 최근 성공 결과도 갱신한다.
 export function persistCompletedReading({ session, latest }: { session: NotionSession; latest: ReadingResult }) {
   if (session.expiresAt <= Date.now() || !session.tokens) throw new Error('Reading session expired');
   persistConnections();
-  saveReading({ session, latest });
+  saveReading({ session, latest, activeIdentifiers: activeSessionIdentifiers() });
   session.latestReading = latest;
 }
 

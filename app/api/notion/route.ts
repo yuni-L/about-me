@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { executeConnectionAction } from '../../notion/connection-actions';
 import { browserSession, isSameOriginRequest, loopbackOrigin, sessionResponse } from '../../notion/http';
 import { notionSessionCookie, persistConnections } from '../../notion/session';
+import { connectionStorageWarning } from '../../notion/source';
 
 export const runtime = 'nodejs';
 
@@ -45,8 +46,7 @@ export async function POST(request: NextRequest) {
   const result = await executeConnectionAction({ input, existingSession, origin });
   if (result.session && input.action !== 'cancel-reading' && input.action !== 'start-reading') {
     try { persistConnections(); } catch {
-      return sessionResponse({ ...result, status: 503,
-        message: '연결 설정을 파일에 보관하지 못했어요. 앱을 다시 열면 이 변경이 사라질 수 있어요.' });
+      return sessionResponse({ ...result, status: 503, message: connectionStorageWarning });
     }
   }
   return sessionResponse(result);

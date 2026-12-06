@@ -588,7 +588,8 @@
 .askHistory { display: grid; gap: 12px; justify-items: start; }
 .askHistoryList { display: grid; gap: 12px; width: 100%; margin: 0; padding: 0; list-style: none; }
 .askHistoryList > li { display: grid; gap: 8px; }
-.askHistoryItem { border-top: 1px solid var(--line); }
+.askHistoryRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; border-top: 1px solid var(--line); }
+.askHistoryItem { min-width: 0; }
 .askHistoryItem summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
 .askHistoryTitle { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .askHistoryItem[open] summary { margin-bottom: 8px; }

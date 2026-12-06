@@ -24,7 +24,7 @@ async function addConnectionSource({ address, existingSession, origin }: {
     return { session, status: 409, message: '이미 추가한 링크예요.' };
   }
   if (session.sources.length >= maximumSources) {
-    return { session, status: 400, message: '소스는 최대 20개까지 추가할 수 있어요.' };
+    return { session, status: 400, message: '독서노트 주소는 최대 20개까지 추가할 수 있어요.' };
   }
 
   // 확인에 실패해도 같은 행에서 다시 시도할 수 있도록 주소를 먼저 보관한다.
@@ -50,7 +50,7 @@ async function requestConnectionAuthorization({ action, sourceIdentifier, existi
   if (action === 'reauthorize' && (!existingSession?.tokens || !existingSession.sources.some(
     ({ identifier, state }) => identifier === sourceIdentifier && state === 'unavailable',
   ))) {
-    return { session: existingSession, status: 409, message: '현재 연결에서 권한을 확인해야 하는 소스를 찾지 못했어요.' };
+    return { session: existingSession, status: 409, message: '현재 연결에서 권한을 확인할 독서노트 주소를 찾지 못했어요.' };
   }
 
   const session = existingSession ?? createSession(origin);
@@ -96,7 +96,7 @@ export async function executeConnectionAction({ input, existingSession, origin }
 
   if (action === 'remove' || action === 'retry') {
     const source = session.sources.find(({ identifier }) => identifier === sourceIdentifier);
-    if (!source) return { session, status: 404, message: '현재 연결의 소스를 찾을 수 없어요.' };
+    if (!source) return { session, status: 404, message: '현재 연결에서 해당 독서노트 주소를 찾을 수 없어요.' };
     if (action === 'remove') {
       session.sources = session.sources.filter((item) => item !== source);
       return { session };

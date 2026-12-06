@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { DiscoveryGenerationError } from './discovery-generator';
 import { withNotionClient } from './notion-client';
 import { addUsage, maximumQuestionNotes } from './question-contract';
-import type { AskEvent, QuestionCandidate, QuestionGenerator } from './question-contract';
+import type { AnswerView, AskEvent, QuestionCandidate, QuestionGenerator } from './question-contract';
 import type { AnalysisUsage, ReadNote, ReadingResult } from './reading-contract';
 import { readQuestionNotes } from './reading-runtime';
 import { persistConnections, runSessionWork } from './session';
@@ -16,6 +17,17 @@ export function questionScope({ result, session }: { result: ReadingResult; sess
     return page?.pageIdentifier === identifier && !page.viewIdentifier
       && sourceIdentifiers.some((sourceIdentifier) => readable.has(sourceIdentifier));
   }).map((note) => [note.identifier, note]));
+}
+
+// 탭 저장값을 같은 세션·분석·접근 범위에서만 복원한다. 원래 식별자는 화면에 보내지 않는다.
+export function questionStorageScope({ result, session }: { result: ReadingResult; session: NotionSession }) {
+  const notes = [...questionScope({ result, session }).keys()].sort();
+  if (!notes.length) return;
+  return createHash('sha256').update(JSON.stringify([session.identifier, session.credentialRevision, result.finishedAt, notes])).digest('hex');
+}
+
+function selectedNote({ identifier, date, title }: ReadNote) {
+  return { id: identifier, date: date ?? undefined, title };
 }
 
 // 제목을 수집하기 전 분석도 사용할 수 있도록 검증된 발견 제목을 관련 노트의 검색 단서로 보탠다.
@@ -57,20 +69,29 @@ export async function runQuestion({ session, result, question, signal, generator
       usage = selection.usage;
       checkSession();
       const selected = [...new Set(selection.identifiers)].flatMap((identifier) => scope.get(identifier) ?? []).slice(0, maximumQuestionNotes);
-      emit({ type: 'stage', stage: 'read' });
-      const notes = selected.length
-        ? await withNotionClient({ session, signal, run: (client) => readQuestionNotes({ client, signal, selected }) })
-        : [];
+      emit({ type: 'selected', notes: selected.map(selectedNote) });
+      const notes = selected.length ? await withNotionClient({ session, signal, run: (client) => {
+        checkSession();
+        emit({ type: 'stage', stage: 'read' });
+        emit({ type: 'progress', processed: 0, total: selected.length });
+        return readQuestionNotes({ client, signal, selected, onProgress: (processed, note) => {
+          checkSession();
+          emit({ type: 'progress', processed, total: selected.length, note: note && selectedNote(note) });
+        } });
+      } }) : [];
       checkSession();
-      emit({ type: 'stage', stage: 'answer' });
-      if (!notes.length) {
-        emit({ type: 'answer', answer: { format: 'text', insufficient: true, notes: [], citations: [],
-          paragraphs: ['질문에 답할 근거가 충분하지 않아요. 질문을 조금 더 구체적으로 적어 보세요.'] }, usage });
-        return;
+      let answer: AnswerView = { format: 'text', insufficient: true, notes: [], citations: [],
+        paragraphs: ['질문에 답할 근거가 충분하지 않아요. 질문을 조금 더 구체적으로 적어 보세요.'] };
+      if (notes.length) {
+        emit({ type: 'stage', stage: 'answer' });
+        const generated = await generator.answer({ question, notes, signal });
+        checkSession();
+        answer = generated.answer;
+        usage = addUsage(usage, generated.usage);
       }
-      const generated = await generator.answer({ question, notes, signal });
-      checkSession();
-      emit({ type: 'answer', answer: generated.answer, usage: addUsage(usage, generated.usage) });
+      // 모델이 쓴 답변에서 검증을 통과하거나 강등된 형식만 화면에 확정해서 보낸다.
+      emit({ type: 'format', format: answer.format });
+      emit({ type: 'answer', answer, usage });
     } catch (error) {
       if (signal.aborted) return;
       const modelError = error instanceof DiscoveryGenerationError ? error : undefined;

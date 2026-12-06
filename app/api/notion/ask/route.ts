@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
   if (readiness !== 'ready') return rejectRequest(409, readinessMessages[readiness]);
   const result = summary.latestReading;
   if (!session || !result || !questionScope({ result, session }).size) {
-    return rejectRequest(409, '현재 소스에서 물어볼 노트가 없어요. 소스 관리에서 다시 분석해 주세요.');
+    return rejectRequest(409, '지금 연결한 주소에서 물어볼 노트를 찾지 못했어요. 독서노트 관리에서 다시 분석해 주세요.');
   }
   if (session.busy || (session.authorization && session.authorization.expiresAt > Date.now())) {
     return rejectRequest(409, '진행 중인 작업이 끝난 뒤 다시 시도해 주세요.');

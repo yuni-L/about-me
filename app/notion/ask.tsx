@@ -2,45 +2,115 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { formatDate } from './format';
-import type { AnswerCitation, AnswerNote, AnswerView, AskEvent, AskReadiness, AskStage } from './question-contract';
+import type { AnswerCitation, AnswerNote, AnswerView, AskEvent, AskReadiness, AskSelectedNote, AskStage } from './question-contract';
 import { maximumQuestionLength } from './question-contract';
 import styles from './settings.module.css';
-
-const stages: Array<{ stage: AskStage; label: string }> = [
-  { stage: 'search', label: '관련 노트 찾기' },
-  { stage: 'read', label: '본문 읽기' },
-  { stage: 'answer', label: '답변 만들기' },
-];
+import { Timeline } from './timeline';
 
 const formatLabels: Record<AnswerView['format'], string> = {
   text: '이 답변은 글로 보여 드려요',
   comparison: '이 답변은 비교표로 보여 드려요',
   timeline: '이 답변은 타임라인으로 보여 드려요',
 };
+const formatNames: Record<AnswerView['format'], string> = { text: '글로', comparison: '비교표로', timeline: '타임라인으로' };
 
-// 질문할 수 없는 상태별 안내와 이동할 곳. 연결·분석은 모두 소스 관리에서 한다.
+// 질문할 수 없는 상태별 안내와 이동할 곳. 연결·분석은 모두 독서노트 관리에서 한다.
 const readinessGuides: Record<Exclude<AskReadiness, 'ready'>, { message: string; action: string }> = {
-  'analysis-unconfigured': { message: '분석 설정이 필요해요.', action: '소스 관리로 가기' },
+  'analysis-unconfigured': { message: '분석 설정이 필요해요.', action: '독서노트 관리로 가기' },
   disconnected: { message: '질문하려면 먼저 Notion 독서노트를 연결해 주세요.', action: '독서노트 연결하기' },
   expired: { message: 'Notion 연결이 만료됐어요. 다시 연결한 뒤 질문해 주세요.', action: 'Notion 다시 연결하기' },
   'no-result': { message: '질문은 분석한 독서노트 안에서 답해요. 먼저 독서노트를 분석해 주세요.', action: '독서노트 분석하러 가기' },
 };
 
+// 서버가 실제로 보낸 진행만 모은다. 단계 표시는 이 값으로만 그린다.
+type AskTrace = { stage?: AskStage; selected?: AskSelectedNote[]; processed?: number; total?: number; format?: AnswerView['format'] };
+
 type AskState =
   | { phase: 'idle' }
-  | { phase: 'running'; stage?: AskStage }
-  | { phase: 'answered'; answer: AnswerView }
-  | { phase: 'cancelled' }
-  | { phase: 'failed'; message: string };
+  | { phase: 'running'; trace: AskTrace }
+  | { phase: 'answered'; answer: AnswerView; trace: AskTrace }
+  | { phase: 'cancelled'; trace: AskTrace }
+  | { phase: 'failed'; message: string; trace: AskTrace }
+  | { phase: 'interrupted' };
 
-// 자유 질문 화면. 질문은 한 번의 POST 스트림으로 보내고, 질문·답변은 저장하거나 주소에 남기지 않는다.
+// 새로고침 복원용 기록. 이 탭의 sessionStorage에만 마지막 질문 1건을 두고, 서버 저장·URL에는 넣지 않는다.
+// scope는 서버가 준 범위 값(세션·자격·분석 기준)으로, 다르면 이전 기록을 쓰지 않고 지운다.
+const storageKey = 'about-me-ask-last';
+type StoredPhase =
+  | { phase: 'running' } | { phase: 'answered'; answer: AnswerView; trace: AskTrace }
+  | { phase: 'cancelled' } | { phase: 'failed'; message: string };
+type StoredAsk = { version: 1; scope: string; question: string } & StoredPhase;
+const answerFormats = new Set(['text', 'comparison', 'timeline']);
+
+// 저장된 값의 형태를 확인한다. 버전·단계·답변·진행 기록 중 하나라도 맞지 않으면 복원하지 않는다.
+function validStored(value: unknown, scope: string): value is StoredAsk {
+  if (!value || typeof value !== 'object') return false;
+  const stored = value as Record<string, unknown>;
+  if (stored.version !== 1 || stored.scope !== scope || typeof stored.question !== 'string' || stored.question.length > maximumQuestionLength) return false;
+  if (stored.phase === 'running' || stored.phase === 'cancelled') return true;
+  if (stored.phase === 'failed') return typeof stored.message === 'string';
+  if (stored.phase !== 'answered') return false;
+  const answer = stored.answer as Record<string, unknown> | undefined;
+  const trace = stored.trace;
+  return Boolean(answer && typeof answer === 'object' && answerFormats.has(answer.format as string) && Array.isArray(answer.notes)
+    && Array.isArray(answer.citations) && (answer.format === 'text' ? Array.isArray(answer.paragraphs)
+      : Array.isArray(answer.summary) && (answer.format === 'comparison' ? Array.isArray(answer.columns) && Array.isArray(answer.rows) : Array.isArray(answer.points)))
+    && trace && typeof trace === 'object' && !Array.isArray(trace)
+    && ((trace as Record<string, unknown>).selected === undefined || Array.isArray((trace as Record<string, unknown>).selected)));
+}
+
+function saveAsk(value: StoredAsk) {
+  try { sessionStorage.setItem(storageKey, JSON.stringify(value)); } catch { /* 저장 공간을 쓸 수 없으면 복원만 생략한다. */ }
+}
+function readAsk(scope?: string): StoredAsk | undefined {
+  try {
+    const raw = sessionStorage.getItem(storageKey);
+    if (!raw) return;
+    const stored: unknown = JSON.parse(raw);
+    if (scope && validStored(stored, scope)) return stored;
+    sessionStorage.removeItem(storageKey);
+  } catch {
+    try { sessionStorage.removeItem(storageKey); } catch { /* 무시 */ }
+  }
+}
+
+// 이벤트 하나를 진행 기록에 반영한다. progress의 note는 같은 id의 칩을 실제 조회 값으로 갱신한다.
+function applyEvent(trace: AskTrace, askEvent: AskEvent): AskTrace {
+  if (askEvent.type === 'stage') return { ...trace, stage: askEvent.stage };
+  if (askEvent.type === 'selected') return { ...trace, selected: askEvent.notes };
+  if (askEvent.type === 'format') return { ...trace, format: askEvent.format };
+  if (askEvent.type === 'progress') {
+    const note = askEvent.note;
+    const selected = note ? (trace.selected ?? []).map((item) => item.id === note.id ? { ...item, ...note } : item) : trace.selected;
+    return { ...trace, processed: askEvent.processed, total: askEvent.total, selected };
+  }
+  return trace;
+}
+
+// 자유 질문 화면. 질문은 한 번의 POST 스트림으로 보내고, 주소·서버에는 남기지 않는다.
 // 취소·실패 뒤에도 입력한 질문을 그대로 두어 다시 시도할 수 있게 한다.
-export function AskScreen({ readiness }: { readiness: AskReadiness }) {
+export function AskScreen({ readiness, storageScope }: { readiness: AskReadiness; storageScope?: string }) {
   const [question, setQuestion] = useState('');
   const [state, setState] = useState<AskState>({ phase: 'idle' });
   const controller = useRef<AbortController | null>(null);
+
+  // 첫 렌더 뒤에 이 탭의 마지막 질문을 복원한다. 질문할 수 없는 상태이거나 범위가 다르면 이전 기록을 지운다.
+  // 진행 중이던 질문은 다시 보내지 않고 멈췄다고 알린다.
+  useEffect(() => {
+    if (readiness !== 'ready' || !storageScope) {
+      try { sessionStorage.removeItem(storageKey); } catch { /* 무시 */ }
+      return;
+    }
+    const stored = readAsk(storageScope);
+    if (!stored) return;
+    setQuestion(stored.question);
+    if (stored.phase === 'answered') setState({ phase: 'answered', answer: stored.answer, trace: stored.trace });
+    else if (stored.phase === 'failed') setState({ phase: 'failed', message: stored.message, trace: {} });
+    else if (stored.phase === 'cancelled') setState({ phase: 'cancelled', trace: {} });
+    else setState({ phase: 'interrupted' });
+  }, [readiness, storageScope]);
 
   // 화면을 떠나면(클라이언트 이동·브라우저 이탈·BFCache 보관) 진행 중인 질문을 끊는다. 늦게 온 응답은 이 화면에 반영하지 않는다.
   // BFCache로 보관됐다가 돌아오면 React 상태가 그대로 복원되므로, 끊은 질문은 '취소됨'으로 바꿔 진행 중으로 남지 않게 한다.
@@ -51,9 +121,9 @@ export function AskScreen({ readiness }: { readiness: AskReadiness }) {
       active?.abort();
       return Boolean(active);
     };
-    const leave = () => { if (stop()) setState({ phase: 'cancelled' }); };
+    const leave = () => { if (stop()) setState((previous) => ({ phase: 'cancelled', trace: 'trace' in previous ? previous.trace : {} })); };
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted && !controller.current) setState((previous) => previous.phase === 'running' ? { phase: 'cancelled' } : previous);
+      if (event.persisted && !controller.current) setState((previous) => previous.phase === 'running' ? { phase: 'cancelled', trace: previous.trace } : previous);
     };
     window.addEventListener('pagehide', leave);
     window.addEventListener('pageshow', restore);
@@ -64,15 +134,21 @@ export function AskScreen({ readiness }: { readiness: AskReadiness }) {
     };
   }, []);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function send() {
     const text = question.trim();
     if (!text || controller.current || readiness !== 'ready') return;
     const current = new AbortController();
     controller.current = current;
     // 취소되거나 다음 질문으로 바뀐 시도의 결과는 화면에 반영하지 않는다.
     const active = () => controller.current === current && !current.signal.aborted;
-    setState({ phase: 'running' });
+    const remember = (value: StoredPhase) => { if (storageScope) saveAsk({ version: 1, scope: storageScope, question: text, ...value }); };
+    let trace: AskTrace = {};
+    setState({ phase: 'running', trace });
+    remember({ phase: 'running' });
+    const fail = (message: string) => {
+      setState({ phase: 'failed', message, trace });
+      remember({ phase: 'failed', message });
+    };
     try {
       const response = await fetch('/api/notion/ask', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: text }),
@@ -80,33 +156,53 @@ export function AskScreen({ readiness }: { readiness: AskReadiness }) {
       });
       if (!response.ok || !response.body) {
         const failure = await response.json().catch(() => undefined) as { message?: string } | undefined;
-        if (active()) setState({ phase: 'failed', message: failure?.message || '질문을 보내지 못했어요. 다시 시도해 주세요.' });
+        if (active()) fail(failure?.message || '질문을 보내지 못했어요. 다시 시도해 주세요.');
         return;
       }
       const finished = await readEvents({ body: response.body, signal: current.signal, onEvent: (askEvent) => {
         if (!active()) return;
-        if (askEvent.type === 'stage') setState({ phase: 'running', stage: askEvent.stage });
-        else if (askEvent.type === 'answer') setState({ phase: 'answered', answer: askEvent.answer });
-        else setState({ phase: 'failed', message: askEvent.message });
+        if (askEvent.type === 'answer') {
+          setState({ phase: 'answered', answer: askEvent.answer, trace });
+          remember({ phase: 'answered', answer: askEvent.answer, trace });
+        } else if (askEvent.type === 'error') {
+          fail(askEvent.message);
+        } else {
+          trace = applyEvent(trace, askEvent);
+          setState({ phase: 'running', trace });
+        }
       } });
       // 답변이나 오류 없이 스트림이 끝나면 실패로 알린다.
-      if (!finished && active()) setState({ phase: 'failed', message: '답변을 끝까지 받지 못했어요. 다시 시도해 주세요.' });
+      if (!finished && active()) fail('답변을 끝까지 받지 못했어요. 다시 시도해 주세요.');
     } catch {
-      if (active()) setState({ phase: 'failed', message: '질문을 처리하지 못했어요. 다시 시도해 주세요.' });
+      if (active()) fail('질문을 처리하지 못했어요. 다시 시도해 주세요.');
     } finally {
       if (controller.current === current) controller.current = null;
     }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void send();
+  }
+
+  // Enter는 제출, Shift+Enter는 줄바꿈. 한글 등 입력 조합 중인 Enter는 글자를 확정하는 키이므로 제출하지 않는다.
+  function submitOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    void send();
   }
 
   function cancel() {
     const active = controller.current;
     controller.current = null;
     active?.abort();
-    setState({ phase: 'cancelled' });
+    setState((previous) => ({ phase: 'cancelled', trace: 'trace' in previous ? previous.trace : {} }));
+    if (storageScope) saveAsk({ version: 1, scope: storageScope, question: question.trim(), phase: 'cancelled' });
   }
 
   const running = state.phase === 'running';
   const guide = readiness === 'ready' ? undefined : readinessGuides[readiness];
+  const retry = state.phase === 'cancelled' || state.phase === 'failed' || state.phase === 'interrupted';
   return <div className={styles.settingsHome}>
     <header className={styles.header}>
       <Link className={styles.wordmark} href="/">about-me</Link>
@@ -122,29 +218,78 @@ export function AskScreen({ readiness }: { readiness: AskReadiness }) {
       <form className={styles.askForm} onSubmit={submit}>
         <label htmlFor="ask-question">질문</label>
         <textarea id="ask-question" rows={3} maxLength={maximumQuestionLength} value={question} disabled={running || Boolean(guide)}
-          placeholder="예: 예전과 최근에 AI를 어떻게 다르게 봤어?" onChange={(event) => setQuestion(event.target.value)} />
+          placeholder="예: 예전과 최근에 AI를 어떻게 다르게 봤어?" aria-describedby="ask-hint"
+          onChange={(event) => setQuestion(event.target.value)} onKeyDown={submitOnEnter} />
+        <p id="ask-hint" className={styles.askHint}>Enter로 보내고, Shift+Enter로 줄을 바꿔요.</p>
         <div className={styles.summaryActions}>
           {running
             // 두 버튼을 서로 다른 요소로 두고 취소 클릭의 기본 동작을 막는다. 같은 요소가 submit으로 바뀌면 그 클릭이 질문을 다시 보낸다.
             ? <button key="cancel" type="button" className={styles.barButton} onClick={(event) => { event.preventDefault(); cancel(); }}>취소</button>
             : <button key="submit" type="submit" className={styles.barButton + ' ' + styles.primary} disabled={!question.trim() || Boolean(guide)}>
-                {state.phase === 'cancelled' || state.phase === 'failed' ? '다시 묻기' : '질문하기'}
+                {retry ? '다시 묻기' : '질문하기'}
               </button>}
         </div>
       </form>
-      {running && <ol className={styles.askStages} aria-label="진행 단계">
-        {stages.map(({ stage, label }, index) => {
-          const currentIndex = state.stage ? stages.findIndex((item) => item.stage === state.stage) : -1;
-          const status = index < currentIndex ? 'done' : index === currentIndex ? 'current' : 'waiting';
-          return <li key={stage} data-status={status} aria-current={status === 'current' ? 'step' : undefined}>{label}</li>;
-        })}
-      </ol>}
-      <p className={styles.screenReaderOnly} role="status">{running ? stages.find((item) => item.stage === state.stage)?.label ?? '질문 보내는 중' : ''}</p>
+      {running && <AskProgress trace={state.trace} />}
+      <p className={styles.screenReaderOnly} role="status">{running ? progressAnnouncement(state.trace) : ''}</p>
+      {state.phase === 'interrupted' && <p className={styles.summaryAlert} role="alert">새로고침으로 진행이 멈췄어요. 질문은 그대로 남겨 두었어요.</p>}
       {state.phase === 'cancelled' && <p className={styles.summaryAlert} role="alert">질문을 취소했어요. 질문은 그대로 남겨 두었어요.</p>}
       {state.phase === 'failed' && <p className={styles.summaryAlert} role="alert">{state.message}</p>}
-      {state.phase === 'answered' && <AnswerPanel answer={state.answer} />}
+      {state.phase === 'answered' && <>
+        {(state.trace.selected || state.trace.stage) && <details className={styles.askTrace}>
+          <summary>어떻게 찾았나요</summary>
+          <AskProgress trace={state.trace} finished />
+        </details>}
+        <AnswerPanel answer={state.answer} />
+      </>}
     </main>
   </div>;
+}
+
+type StepStatus = 'done' | 'current' | 'waiting';
+
+// 서버가 보낸 실제 진행만으로 세로 단계 표시를 만든다. 서버가 건너뛴 단계(예: 고른 노트 0개)는 그리지 않는다.
+function AskProgress({ trace, finished = false }: { trace: AskTrace; finished?: boolean }) {
+  const order: AskStage[] = ['search', 'read', 'answer'];
+  const reached = trace.stage ? order.indexOf(trace.stage) : -1;
+  const status = (index: number, done: boolean): StepStatus => finished || done || reached > index ? 'done' : reached === index ? 'current' : 'waiting';
+  const selected = trace.selected;
+  const skippedRead = finished && selected?.length === 0;
+  const steps: Array<{ key: string; label: string; status: StepStatus; detail?: ReactNode }> = [
+    { key: 'search', label: '질문 이해·관련 노트 고르기', status: status(0, Boolean(selected)),
+      detail: selected && <>
+        <p>{selected.length ? '노트 ' + selected.length + '개를 골랐어요' : '관련 노트를 찾지 못했어요'}</p>
+        {selected.length > 0 && <ul className={styles.askChips}>
+          {selected.map((note) => <li key={note.id}>{note.date ? formatDate(note.date) : '날짜 미상'}{note.title && ' · ' + note.title}</li>)}
+        </ul>}
+      </> },
+  ];
+  if (!skippedRead && (trace.stage === 'read' || trace.stage === 'answer' || trace.total !== undefined || !finished)) {
+    const total = trace.total ?? selected?.length;
+    const processed = trace.processed ?? 0;
+    steps.push({ key: 'read', label: '본문 읽기', status: status(1, false),
+      detail: total !== undefined && (reached >= 1 || finished) && <div className={styles.askProgressBar}>
+        <progress max={total || 1} value={processed} aria-label="본문 읽기 진행" />
+        <span>{processed} / {total}</span>
+      </div> });
+  }
+  // 답변 만들기는 서버가 그 단계에 들어갔을 때만 완료로 남긴다(본문을 하나도 못 읽으면 서버가 이 단계를 건너뛴다).
+  if (trace.stage === 'answer' || !finished) steps.push({ key: 'answer', label: '답변 만들기', status: status(2, Boolean(trace.format) && trace.stage === 'answer') });
+  if (trace.format) steps.push({ key: 'format', label: '답변 형식: ' + formatNames[trace.format] + ' 보여 드릴게요', status: 'done' });
+  return <ol className={styles.askSteps} aria-label={finished ? '찾은 과정' : '진행 단계'}>
+    {steps.map((step) => <li key={step.key} data-status={step.status} aria-current={step.status === 'current' ? 'step' : undefined}>
+      <span className={styles.askStepMark} aria-hidden="true">{step.status === 'done' ? '✓' : ''}</span>
+      <div className={styles.askStepBody}><span className={styles.askStepLabel}>{step.label}</span>{step.detail}</div>
+    </li>)}
+  </ol>;
+}
+
+function progressAnnouncement(trace: AskTrace) {
+  if (trace.format) return '답변 형식을 정했어요';
+  if (trace.stage === 'answer') return '답변 만드는 중';
+  if (trace.stage === 'read') return '본문 읽는 중 ' + (trace.processed ?? 0) + ' / ' + (trace.total ?? trace.selected?.length ?? 0);
+  if (trace.selected) return '노트 ' + trace.selected.length + '개를 골랐어요';
+  return '관련 노트 고르는 중';
 }
 
 // NDJSON 스트림을 한 줄씩 읽어 이벤트로 넘긴다. 답변·오류(끝 이벤트) 뒤의 줄은 무시하고 읽기를 멈춘다.
@@ -253,16 +398,10 @@ function ComparisonAnswer({ answer, notes }: { answer: Extract<AnswerView, { for
 function TimelineAnswer({ answer, notes }: { answer: Extract<AnswerView, { format: 'timeline' }>; notes: NotesById }) {
   return <>
     <Paragraphs paragraphs={answer.summary} />
-    <ol className={styles.timeline} aria-label="시점별 생각">
-      {answer.points.map((point) => {
-        const note = notes.get(point.note);
-        return <li key={point.note}>
-          <span className={styles.findingDate}>{formatDate(point.date)}</span>
-          <span>{point.perspective}</span>
-          <SourceLink note={note} label={noteName(note) + ' 원문 열기'} />
-        </li>;
-      })}
-    </ol>
+    <Timeline label="시점별 생각" items={answer.points.map((point) => {
+      const note = notes.get(point.note);
+      return { key: point.note, date: point.date, content: <><span>{point.perspective}</span><SourceLink note={note} label={noteName(note) + ' 원문 열기'} /></> };
+    })} />
     <Citations citations={answer.citations} notes={notes} />
   </>;
 }

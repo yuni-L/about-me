@@ -16,9 +16,9 @@ const actionProgress: Record<ConnectionAction['action'], string> = {
   add: '링크 추가 중',
   connect: 'Notion 승인 화면 여는 중',
   reauthorize: 'Notion 승인 화면 여는 중',
-  remove: '소스 제거 중',
-  retry: '소스 접근 다시 확인 중',
-  'verify-pending': '추가한 소스 접근 확인 중',
+  remove: '독서노트 주소 제거 중',
+  retry: '독서노트 주소 다시 확인 중',
+  'verify-pending': '추가한 독서노트 주소 확인 중',
   'start-reading': '독서노트 분석 시작하는 중',
   'cancel-reading': '분석 취소 요청 중',
 };
@@ -152,7 +152,7 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
       onSettled,
       run: async (signal) => {
         setActivity(action.action === 'add' && summary.connection === 'connected'
-          ? '새 소스 접근 확인 중' : actionProgress[action.action]);
+          ? '새 독서노트 주소 확인 중' : actionProgress[action.action]);
         setNotice('');
         const { accepted, connectionResponse } = await requestConnection({ action, signal });
         if (!accepted) return;

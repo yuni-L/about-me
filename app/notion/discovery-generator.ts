@@ -207,7 +207,7 @@ export function createClaudeDiscoveryGenerator(createClient: () => Anthropic = c
         client: created, schema: DiscoveryOutput, system, signal,
         content: `독서노트 ${notes.length}건의 JSON 데이터입니다.\n${notesPayload(aliases)}`,
         failure: {
-          refusal: '이 기록으로는 발견을 만들 수 없어요. 분석할 소스를 바꿔 다시 시도해 주세요.',
+          refusal: '이 기록으로는 발견을 만들 수 없어요. 분석할 독서노트 주소를 바꿔 다시 시도해 주세요.',
           truncated: '분석 결과를 끝까지 받지 못했어요. 다시 분석해 주세요.',
           format: '분석 결과 형식을 확인하지 못했어요. 다시 분석해 주세요.',
         },

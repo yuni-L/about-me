@@ -265,23 +265,27 @@ async function readBody({ member, read, restore = true }: { member: Member; read
 }
 
 // 질문은 검증된 최근 노트의 본문만 다시 읽는다. 페이지당 한 번 호출하고 실패한 노트는 근거에서 제외한다.
-export async function readQuestionNotes({ client, signal, selected }: {
-  client: Client; signal: AbortSignal; selected: ReadNote[];
+export async function readQuestionNotes({ client, signal, selected, onProgress }: {
+  client: Client; signal: AbortSignal; selected: ReadNote[]; onProgress?: (processed: number, note?: ReadNote) => void;
 }) {
   const read = createReader({ client, signal, retry: false });
   const notes: ReadingInputNote[] = [];
-  for (const stored of selected) {
+  for (const [index, stored] of selected.entries()) {
     signal.throwIfAborted();
     const { note } = await readBody({ read, restore: false, member: {
       identifier: stored.identifier, sourceIdentifiers: stored.sourceIdentifiers, row: { url: stored.address },
     } });
-    if (!note) continue;
-    // 목록 속성에서 확인했던 날짜는 같은 페이지 본문에 날짜가 없을 때 사용한다.
-    if (!note.date && stored.dateEvidence) {
-      note.date = stored.date;
-      note.dateEvidence = stored.dateEvidence;
+    if (note) {
+      // 목록 속성에서 확인했던 날짜는 같은 페이지 본문에 날짜가 없을 때 사용한다.
+      if (!note.date && stored.dateEvidence) {
+        note.date = stored.date;
+        note.dateEvidence = stored.dateEvidence;
+      }
+      notes.push(note);
     }
-    notes.push(note);
+    // 읽기 실패도 한 건의 시도를 완료한 것이므로 처리 수에 포함한다.
+    signal.throwIfAborted();
+    onProgress?.(index + 1, note);
   }
   return notes;
 }

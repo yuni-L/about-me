@@ -7,8 +7,16 @@ import type { ConnectionSummary } from './source';
 
 export type AskStage = 'search' | 'read' | 'answer';
 
+// 진행 이벤트는 서버의 실제 진행만 담는다(가짜 단계·지연 없음).
+// selected: 관련 노트를 고른 직후(제목은 후보 메타에 있을 때만), progress: 0/N으로 시작해 본문 한 건 조회가 끝날 때마다(note는 실제 조회에서 확인한 날짜·제목, 같은 id로 칩 갱신),
+// 고른 노트가 0개면 read·answer 단계와 progress가 없고, 읽은 본문이 0건이면 answer 단계 없이 근거 부족 답변으로 끝난다.
+// format: 답변을 만들고 검증해 확정된 형식(answer 직전).
+export type AskSelectedNote = { id: string; date?: string; title?: string };
 export type AskEvent =
   | { type: 'stage'; stage: AskStage }
+  | { type: 'selected'; notes: AskSelectedNote[] }
+  | { type: 'progress'; processed: number; total: number; note?: AskSelectedNote }
+  | { type: 'format'; format: AnswerView['format'] }
   | { type: 'answer'; answer: AnswerView; usage?: AnalysisUsage }
   | { type: 'error'; message: string; usage?: AnalysisUsage };
 

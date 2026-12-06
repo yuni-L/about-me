@@ -20,7 +20,7 @@ function requestFailure(error: unknown): BodyFailure {
 }
 
 // 공식 조회 도구만 순차적으로 호출하고 한 번의 짧은 제한 오류만 재시도한다.
-function createReader({ client, signal }: { client: Client; signal: AbortSignal }) {
+function createReader({ client, signal, retry = true }: { client: Client; signal: AbortSignal; retry?: boolean }) {
   return async function read(name: 'notion-fetch' | 'notion-query-data-sources', args: Record<string, unknown>) {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
@@ -35,7 +35,7 @@ function createReader({ client, signal }: { client: Client; signal: AbortSignal 
         signal.throwIfAborted();
         if (needsAuthorization(error)) throw error;
         const failure = requestFailure(error);
-        if (failure === 'timeout' && attempt === 0) continue;
+        if (retry && failure === 'timeout' && attempt === 0) continue;
         return { failure, payloads: [] };
       }
       signal.throwIfAborted();
@@ -51,10 +51,10 @@ function createReader({ client, signal }: { client: Client; signal: AbortSignal 
       const retryMatch = errorText.match(/"retry_after_seconds"\s*:\s*(\d+(?:\.\d+)?)/);
       const seconds = typeof error?.retry_after_seconds === 'number' ? error.retry_after_seconds : retryMatch ? Number(retryMatch[1]) : undefined;
       const delay = typeof seconds === 'number' && seconds >= 0 ? seconds * 1000 : undefined;
-      if (!limited || attempt > 0 || delay === undefined || delay > maximumRetryDelay) {
+      if (!retry || !limited || attempt > 0 || delay === undefined || delay > maximumRetryDelay) {
         const failure: BodyFailure = limited ? 'rate-limited' : /timeout|timed? out/i.test(String(error?.code) + errorText)
           ? 'timeout' : sourceFailureState(response) === 'unavailable' || sourceFailureState(error) === 'unavailable' ? 'access-denied' : 'request-error';
-        if (failure === 'timeout' && attempt === 0) continue;
+        if (retry && failure === 'timeout' && attempt === 0) continue;
         return { failure, payloads: [] };
       }
       await wait(Math.max(interval, delay), undefined, { signal });
@@ -177,14 +177,18 @@ function blockReference({ value, pageIdentifier }: { value: string; pageIdentifi
   return fragment ? normalizedIdentifier(fragment) : undefined;
 }
 
+function hasIncompleteBody(document: Record<string, unknown>, body: string) {
+  const raw = Array.isArray(document.unknown_block_ids) ? document.unknown_block_ids : [];
+  return document.truncated === true || raw.length > 0
+    || (typeof document.unknown_block_count === 'number' && document.unknown_block_count > 0) || /<unknown\b/i.test(body);
+}
+
 // 응답이 명시한 잘린 하위 트리만 조회하고, 본문 자리 표시자와 일대일로 대응할 때만 복원한다.
 async function restoreBody({ document, body, read, seen, pageIdentifier }: {
   document: Record<string, unknown>; body: string; read: Reader; seen: Set<string>; pageIdentifier: string;
 }): Promise<{ body?: string; failure?: BodyFailure; recovered: number }> {
+  if (!hasIncompleteBody(document, body)) return { body, recovered: 0 };
   const raw = Array.isArray(document.unknown_block_ids) ? document.unknown_block_ids : [];
-  const truncated = document.truncated === true || raw.length > 0
-    || (typeof document.unknown_block_count === 'number' && document.unknown_block_count > 0) || /<unknown\b/i.test(body);
-  if (!truncated) return { body, recovered: 0 };
   const identifiers = new Set(raw.flatMap((value) => typeof value === 'string' ? blockReference({ value, pageIdentifier }) ?? [] : []));
   const markers = [...body.matchAll(/<unknown\b[^>]*?(?:\/>|>[\s\S]*?<\/unknown\s*>)/gi)].map((matched) => {
     const value = matched[0].match(/\b(?:url|block[-_]id|id)\s*=\s*["']([^"']+)["']/i)?.[1];
@@ -224,7 +228,7 @@ async function restoreBody({ document, body, read, seen, pageIdentifier }: {
 }
 
 // 목록에서 받은 페이지 ID만 조회하고, 응답 URL이 같은 페이지를 가리킬 때만 본문을 채택한다.
-async function readBody({ member, read }: { member: Member; read: Reader }): Promise<{
+async function readBody({ member, read, restore = true }: { member: Member; read: Reader; restore?: boolean }): Promise<{
   note?: ReadingInputNote; failure?: BodyFailure; formatFailure?: BodyFormatFailure; recovered?: number;
 }> {
   const response = await read('notion-fetch', { id: member.identifier });
@@ -237,20 +241,49 @@ async function readBody({ member, read }: { member: Member; read: Reader }): Pro
     if (returnedId && returnedId !== member.identifier) continue;
     const rowAddress = parseSource(member.row.url ?? member.row.page_url ?? member.row.pageUrl ?? resultObject(member.row.page)?.url);
     const address = returnedAddress ?? (documentAddress === undefined && returnedId === member.identifier ? rowAddress : undefined);
-    if (address?.pageIdentifier !== member.identifier) continue;
+    if (address?.pageIdentifier !== member.identifier || (!restore && address.viewIdentifier)) continue;
+    const kind = resultObject(document.metadata)?.type ?? document.type ?? document.object;
+    if (!restore && typeof kind === 'string' && ['database', 'view', 'database_view', 'data_source', 'data-source', 'dataSource'].includes(kind)) continue;
     identityMatched = true;
     const text = typeof document.text === 'string' ? document.text : '';
     const original = documentContent(document);
     if (original === undefined) continue;
-    const { body, failure, recovered } = await restoreBody({ document, body: original, read,
-      seen: new Set([member.identifier]), pageIdentifier: member.identifier });
+    // 질문에서 고른 페이지 ID 이외의 하위 블록을 추가로 조회하지 않는다.
+    if (!restore && hasIncompleteBody(document, original)) return { failure: 'truncated' };
+    const { body, failure, recovered } = restore
+      ? await restoreBody({ document, body: original, read, seen: new Set([member.identifier]), pageIdentifier: member.identifier })
+      : { body: original, failure: undefined, recovered: 0 };
     if (failure || body === undefined) return { failure: failure ?? 'truncated', recovered };
     if (!body.trim()) return { failure: 'empty', recovered };
-    return { note: { identifier: member.identifier, address: address.address, sourceIdentifiers: member.sourceIdentifiers,
+    const title = [document.title, member.row.title, resultObject(member.row.page)?.title]
+      .find((value): value is string => typeof value === 'string' && Boolean(value.trim()))?.trim().slice(0, 160);
+    return { note: { identifier: member.identifier, address: address.address, title, sourceIdentifiers: member.sourceIdentifiers,
       ...findNoteDate({ document, row: member.row, text, body }), body }, recovered };
   }
   return { failure: 'response-format', formatFailure: identityMatched ? 'body-field-unrecognized'
     : response.payloads.length ? 'identity-unconfirmed' : 'no-payload' };
+}
+
+// 질문은 검증된 최근 노트의 본문만 다시 읽는다. 페이지당 한 번 호출하고 실패한 노트는 근거에서 제외한다.
+export async function readQuestionNotes({ client, signal, selected }: {
+  client: Client; signal: AbortSignal; selected: ReadNote[];
+}) {
+  const read = createReader({ client, signal, retry: false });
+  const notes: ReadingInputNote[] = [];
+  for (const stored of selected) {
+    signal.throwIfAborted();
+    const { note } = await readBody({ read, restore: false, member: {
+      identifier: stored.identifier, sourceIdentifiers: stored.sourceIdentifiers, row: { url: stored.address },
+    } });
+    if (!note) continue;
+    // 목록 속성에서 확인했던 날짜는 같은 페이지 본문에 날짜가 없을 때 사용한다.
+    if (!note.date && stored.dateEvidence) {
+      note.date = stored.date;
+      note.dateEvidence = stored.dateEvidence;
+    }
+    notes.push(note);
+  }
+  return notes;
 }
 
 // 소스가 겹쳐도 본문은 한 번만 읽고 모든 출처를 남긴다.

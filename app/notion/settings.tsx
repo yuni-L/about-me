@@ -8,6 +8,7 @@ import type { Discovery, DiscoveryEvidence, ReadingIssue, ReadingResult, Reading
 import { readingActive, readingExclusion } from './reading-contract';
 import type { ConnectionAction, ConnectionSummary, SourceSummary } from './source';
 import { maximumSources } from './source';
+import { formatDate, formatMonthDay } from './format';
 import { useNotionConnection } from './use-notion-connection';
 import styles from './settings.module.css';
 
@@ -357,6 +358,7 @@ function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, 
         <div className={styles.summaryActions}>
           {(result || isReading) && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={Boolean(result)}
             scopeChanged={scopeChanged(scope)} small onStart={onStart} onCancel={onCancel} />}
+          {result && <Link className={styles.barLink} href="/ask">독서노트에 질문하기</Link>}
           {(result || isReading) && <Link className={styles.barLink} href="/sources">소스 관리</Link>}
         </div>
         <p className={styles.screenReaderOnly} role="status">{alert ? '' : status}</p>
@@ -373,7 +375,10 @@ function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, 
         : analysisConfigured !== false && <p className={styles.discoveryEmpty}>근거가 충분한 발견을 찾지 못했어요.</p>)}
       {!result && !isReading && <div className={styles.emptyHome}>
         <p>아직 발견이 없어요. 독서노트를 연결하면 관심사와 생각의 흐름을 찾아 드려요.</p>
-        <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">독서노트 연결하기</Link>
+        <div className={styles.summaryActions}>
+          <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">독서노트 연결하기</Link>
+          <Link className={styles.barLink} href="/ask">독서노트에 질문하기</Link>
+        </div>
       </div>}
     </main>
   </div>;
@@ -454,24 +459,6 @@ function readingProgress(reading: ReadingStatus) {
   // 분석 단계에는 실제로 본문을 읽은 건수를 보여준다. 이전 서버 응답처럼 read가 없으면 목록 건수로 대신한다.
   if (reading.phase === 'analyzing') return '발견 만드는 중 · 기록 ' + (reading.read ?? reading.total) + '건';
   return '본문 읽기 · ' + reading.processed + ' / ' + reading.total;
-}
-
-// 노트 날짜(YYYY-MM-DD)는 2024.03.05 형식으로 보여준다.
-function formatDate(value: string) {
-  const matched = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return matched ? matched[1] + '.' + matched[2] + '.' + matched[3] : value;
-}
-
-// 분석 시각은 요약 바에서 'M월 D일'로 짧게 보여준다. 서버 첫 렌더와 브라우저가 자정 근처에서 다른 날짜를 내지 않도록 서울 시간으로 고정한다.
-const monthDayFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' });
-function formatMonthDay(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  // ko-KR 숫자 형식은 '12. 6.'으로 나오므로 월·일 숫자만 꺼내 'M월 D일'로 조립한다.
-  const parts = monthDayFormat.formatToParts(date);
-  const month = parts.find((part) => part.type === 'month')?.value;
-  const day = parts.find((part) => part.type === 'day')?.value;
-  return month && day ? month + '월 ' + day + '일' : '';
 }
 
 function StatusMark({ tone }: { tone: 'success' | 'warning' | 'pending' | 'off' }) {

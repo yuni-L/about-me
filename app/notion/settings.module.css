@@ -460,3 +460,34 @@
   .summaryActions { width: 100%; }
   .summaryActions > * { flex: 1; }
 }
+
+/* 자유 질문 화면 */
+.askScope { margin: 0; color: var(--sub); }
+.askForm { display: grid; gap: .6rem; }
+.askForm label { font-size: .9rem; font-weight: 700; }
+.askForm textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 12px 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.6;
+  resize: vertical;
+}
+.askForm textarea:disabled { opacity: .7; }
+.askStages { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; color: var(--sub); font-size: .9rem; }
+.askStages li[data-status='done'] { color: var(--accent); }
+.askStages li[data-status='current'] { color: var(--ink); font-weight: 700; }
+.answer { display: grid; gap: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+.answerFormat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--sub); font-size: .8125rem; }
+.answerInsufficient { padding: 2px 8px; border: 1px solid var(--warm); border-radius: 999px; color: var(--warm); font-weight: 700; }
+.answerTableWrap { overflow-x: auto; }
+.answerTable { width: 100%; border-collapse: collapse; font-size: .925rem; }
+.answerTable th, .answerTable td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.answerTable thead th { color: var(--sub); font-size: .8125rem; }
+.answerTable tbody th { width: 28%; font-weight: 700; }
+.timeline li > span:not([class]) { color: var(--ink); line-height: 1.7; }
+.findingEvidence a { overflow-wrap: anywhere; }

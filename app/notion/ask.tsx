@@ -459,13 +459,21 @@ function ComparisonAnswer({ answer, notes }: { answer: Extract<AnswerView, { for
   </>;
 }
 
+// 타임라인의 각 시점이 날짜·인용·원문 링크를 함께 보여준다. 출처 목록에는 타임라인에 없는 노트만 남겨 같은 근거를 두 번 그리지 않는다.
 function TimelineAnswer({ answer, notes }: { answer: Extract<AnswerView, { format: 'timeline' }>; notes: NotesById }) {
+  const pointNotes = new Set(answer.points.map((point) => point.note));
+  const quotes = new Map(answer.citations.map((citation) => [citation.note, citation.quote]));
   return <>
     <Paragraphs paragraphs={answer.summary} />
     <Timeline label="시점별 생각" items={answer.points.map((point) => {
       const note = notes.get(point.note);
-      return { key: point.note, date: point.date, content: <><span>{point.perspective}</span><SourceLink note={note} label={noteName(note) + ' 원문 열기'} /></> };
+      const quote = quotes.get(point.note);
+      return { key: point.note, date: point.date, content: <>
+        <span>{point.perspective}</span>
+        {quote && <q>{quote}</q>}
+        <SourceLink note={note} label={noteName(note) + ' 원문 열기'} />
+      </> };
     })} />
-    <Citations citations={answer.citations} notes={notes} />
+    <Citations citations={answer.citations.filter((citation) => !pointNotes.has(citation.note))} notes={notes} />
   </>;
 }

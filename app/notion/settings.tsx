@@ -8,6 +8,8 @@ import type { Discovery, DiscoveryEvidence, ReadingIssue, ReadingResult, Reading
 import { readingActive, readingExclusion } from './reading-contract';
 import type { ConnectionAction, ConnectionSummary, SourceSummary } from './source';
 import { maximumSources } from './source';
+import { formatDate, formatMonthDay } from './format';
+import { Timeline } from './timeline';
 import { useNotionConnection } from './use-notion-connection';
 import styles from './settings.module.css';
 
@@ -36,7 +38,7 @@ const tabCopy = {
 };
 const readingOnlyTabs = '지금은 탭 주소만 분석할 수 있어요.';
 const analysisSetupRequired = '분석 설정이 필요해요';
-const removedSourceNote = '삭제한 소스의 노트가 포함돼 있어요';
+const removedSourceNote = '삭제한 독서노트 주소의 노트가 포함돼 있어요';
 const readingInProgressOnHome = '분석이 진행 중이에요. 진행 상황과 취소는 발견 화면에서 볼 수 있어요.';
 
 const sourceStates = {
@@ -73,7 +75,7 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
   const connectionExpired = summary.connection === 'expired';
   const hasSources = summary.sources.length > 0;
   const connectIsPrimary = !connected && (hasSources || connectionExpired);
-  const sourceNames = summary.sources.map((source, index) => source.title || '소스 ' + (index + 1));
+  const sourceNames = summary.sources.map((source, index) => source.title || '독서노트 주소 ' + (index + 1));
   const reading = summary.reading;
   const isReading = readingActive(reading);
   const exclusions = summary.sources.map(sourceExclusion);
@@ -121,7 +123,7 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
     </header>
     <main className={styles.layout}>
       <div className={styles.introduction}>
-        <h1>독서노트가 모인 곳을 알려 주세요</h1>
+        <h1>연결한 독서노트</h1>
         <p className={styles.introDescription}>Notion 페이지나 데이터베이스 주소를 하나씩 추가하세요.</p>
         <div className={styles.connectionStatus}>
           <span className={styles.connectionLabel}>Notion</span>
@@ -137,7 +139,7 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
         <div className={styles.notebookSection}>
           {notice && <p className={styles.notice} role="alert">{notice}</p>}
           <form className={styles.form} onSubmit={addSource}>
-            <label htmlFor="notion-address">Notion 소스 링크</label>
+            <label htmlFor="notion-address">독서노트 주소</label>
             <div className={styles.controls}>
               <input ref={input} id="notion-address" type="url" inputMode="url" autoComplete="off" maxLength={2048}
                 placeholder="Notion 링크 붙여넣기" disabled={busy || isReading || summary.sources.length >= maximumSources}
@@ -170,12 +172,12 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
               })}
             </ul>
             {confirmationFinished && accessibleCount === 0 && <p className={styles.notice}>
-              접근을 확인한 소스가 없어요.{hasTemporaryFailure && ' 일시 오류가 난 소스는 ‘다시 확인’을 눌러 주세요.'}
-              {hasAccessDenial && ' 권한이 부족한 소스는 ‘Notion 다시 승인’을 눌러 주세요.'}
+              접근을 확인한 독서노트 주소가 없어요.{hasTemporaryFailure && ' 일시 오류가 난 주소는 ‘다시 확인’을 눌러 주세요.'}
+              {hasAccessDenial && ' 권한이 부족한 주소는 ‘Notion 다시 승인’을 눌러 주세요.'}
             </p>}
             {connected && hasPendingSources && !busy && <button type="button" onClick={() => void submitConnectionAction({
               action: { action: 'verify-pending' },
-            })}>대기 중인 소스 확인</button>}
+            })}>대기 중인 주소 확인</button>}
           </>}
         </div>
 
@@ -200,7 +202,7 @@ function summarizeSourceChecks(summary: ConnectionSummary) {
   const confirmationFinished = summary.connection === 'connected' && summary.sources.length > 0 && !hasPendingSources;
   const confirmationSummary = confirmationFinished
     ? (accessibleCount === summary.sources.length
-        ? '소스 ' + summary.sources.length + '개 모두 접근 확인'
+        ? '독서노트 주소 ' + summary.sources.length + '개 모두 접근 확인'
         : summary.sources.length + '개 중 ' + accessibleCount + '개 접근 확인')
     : '';
   const hasAccessDenial = summary.sources.some(({ state }) => state === 'unavailable');
@@ -221,7 +223,7 @@ function SourceRow({ source, name, duplicatePosition, busy, canRecover, exclusio
     ? '탭' + (viewIdentifier ? ' · …' + viewIdentifier.slice(-4) : '')
     : source.address.replace(/^https:\/\/www\.notion\.so\/[a-f\d]{28}([a-f\d]{4})(?:\?.*)?$/i, 'notion.so/…$1');
   // 동명 소스는 주소 끝자리도 같을 수 있어 버튼의 접근성 이름에 목록 순서를 붙인다.
-  const actionContext = duplicatePosition === undefined ? '' : ' · ' + displayAddress + ' · 소스 ' + duplicatePosition;
+  const actionContext = duplicatePosition === undefined ? '' : ' · ' + displayAddress + ' · 주소 ' + duplicatePosition;
   return <li className={styles.source} data-failure={isFailure}>
     <div className={styles.sourceIdentity}>
       <h4>{name}</h4>
@@ -266,14 +268,14 @@ function SourceReadingNote({ source, exclusion, readSource }: { source: SourceSu
 // 분석을 시작할 수 없는 이유. 설정이 없으면 서버도 409로 거절하므로 같은 문구로 먼저 알린다.
 function readingStartReason({ analysisConfigured, excludedCount, canStart }: { analysisConfigured?: boolean; excludedCount: number; canStart: boolean }) {
   if (analysisConfigured === false) return analysisSetupRequired;
-  if (excludedCount > 0) return '분석에서 빠지는 소스 ' + excludedCount + '개' + (canStart ? '' : ' · ' + readingOnlyTabs);
+  if (excludedCount > 0) return '분석에서 빠지는 독서노트 주소 ' + excludedCount + '개' + (canStart ? '' : ' · ' + readingOnlyTabs);
   return '';
 }
 
 // 끝난 실행의 실패·취소 문구. 실패했어도 이번에 실제로 읽은 건수가 있으면 함께 알린다.
 function endedReadingMessage(reading?: ReadingStatus) {
   if (!reading || (reading.phase !== 'cancelled' && reading.phase !== 'failed')) return '';
-  if (reading.phase === 'cancelled') return '분석을 취소했어요. 소스는 그대로예요.';
+  if (reading.phase === 'cancelled') return '분석을 취소했어요. 독서노트 주소는 그대로예요.';
   return (reading.message || '분석을 끝내지 못했어요. 다시 시도해 주세요.') + (reading.read ? ' 이번에 읽은 기록 ' + reading.read + '건.' : '');
 }
 
@@ -338,7 +340,7 @@ function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, 
   const alert = notice || ended;
   const reasons = (result?.sources ?? []).flatMap((source) => source.issues
     .filter((issue) => resultIssueCopy[issue])
-    .map((issue) => (sourceNames.find((item) => item.identifier === source.identifier)?.name ?? '소스') + ': ' + resultIssueCopy[issue]));
+    .map((issue) => (sourceNames.find((item) => item.identifier === source.identifier)?.name ?? '독서노트 주소') + ': ' + resultIssueCopy[issue]));
   const partial = Boolean(result && (result.partial || reasons.length > 0));
   const tabScopeUnverified = Boolean(result?.sources.some((source) => source.tabScopeUnverified));
   const discoveries = result ? discoveriesOf(result) : [];
@@ -357,7 +359,8 @@ function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, 
         <div className={styles.summaryActions}>
           {(result || isReading) && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={Boolean(result)}
             scopeChanged={scopeChanged(scope)} small onStart={onStart} onCancel={onCancel} />}
-          {(result || isReading) && <Link className={styles.barLink} href="/sources">소스 관리</Link>}
+          {result && <Link className={styles.barLink} href="/ask">독서노트에 질문하기</Link>}
+          {(result || isReading) && <Link className={styles.barLink} href="/sources">독서노트 관리</Link>}
         </div>
         <p className={styles.screenReaderOnly} role="status">{alert ? '' : status}</p>
       </div>}
@@ -373,7 +376,10 @@ function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, 
         : analysisConfigured !== false && <p className={styles.discoveryEmpty}>근거가 충분한 발견을 찾지 못했어요.</p>)}
       {!result && !isReading && <div className={styles.emptyHome}>
         <p>아직 발견이 없어요. 독서노트를 연결하면 관심사와 생각의 흐름을 찾아 드려요.</p>
-        <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">독서노트 연결하기</Link>
+        <div className={styles.summaryActions}>
+          <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">독서노트 연결하기</Link>
+          <Link className={styles.barLink} href="/ask">독서노트에 질문하기</Link>
+        </div>
       </div>}
     </main>
   </div>;
@@ -381,7 +387,7 @@ function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, 
 
 // 요약 바의 기본 문구. 결과 뒤에 새 주소가 추가됐으면 아직 분석하지 않은 범위가 있음을 먼저 알린다.
 function resultSummary({ result, scope }: { result: ReadingResult; scope?: ResultScope }) {
-  if (scope && scope.added > 0) return '새 주소 ' + scope.added + '개는 아직 분석 전이에요 · 소스 ' + scope.analyzedSourceCount + '개로 분석한 결과예요';
+  if (scope && scope.added > 0) return '새 주소 ' + scope.added + '개는 아직 분석 전이에요 · 독서노트 주소 ' + scope.analyzedSourceCount + '개로 분석한 결과예요';
   return '노트 ' + result.notes.length + '건으로 분석 · ' + formatMonthDay(result.finishedAt);
 }
 
@@ -437,13 +443,19 @@ function DiscoveryContent({ result, discoveries, removedSources }: { result: Rea
 function EvidenceList({ evidence, label, timeline = false }: {
   evidence: Array<DiscoveryEvidence & { address: string }>; label: string; timeline?: boolean;
 }) {
-  return <ol className={timeline ? styles.timeline : styles.findingEvidence} aria-label={label}>
+  const link = (item: DiscoveryEvidence & { address: string }, index: number) => item.address.startsWith('https://')
+    ? <a href={item.address} target="_blank" rel="noopener noreferrer">근거 {index + 1} 원문 열기</a>
+    : <span>근거 {index + 1}</span>;
+  if (timeline) {
+    return <Timeline label={label} items={evidence.map((item, index) => ({
+      key: item.noteId, date: item.date, content: <>{item.quote && <q>{item.quote}</q>}{link(item, index)}</>,
+    }))} />;
+  }
+  return <ol className={styles.findingEvidence} aria-label={label}>
     {evidence.map((item, index) => <li key={item.noteId}>
       <span className={styles.findingDate}>{item.date ? formatDate(item.date) : '날짜 미상'}</span>
       {item.quote && <q>{item.quote}</q>}
-      {item.address.startsWith('https://')
-        ? <a href={item.address} target="_blank" rel="noopener noreferrer">근거 {index + 1} 원문 열기</a>
-        : <span>근거 {index + 1}</span>}
+      {link(item, index)}
     </li>)}
   </ol>;
 }
@@ -454,24 +466,6 @@ function readingProgress(reading: ReadingStatus) {
   // 분석 단계에는 실제로 본문을 읽은 건수를 보여준다. 이전 서버 응답처럼 read가 없으면 목록 건수로 대신한다.
   if (reading.phase === 'analyzing') return '발견 만드는 중 · 기록 ' + (reading.read ?? reading.total) + '건';
   return '본문 읽기 · ' + reading.processed + ' / ' + reading.total;
-}
-
-// 노트 날짜(YYYY-MM-DD)는 2024.03.05 형식으로 보여준다.
-function formatDate(value: string) {
-  const matched = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return matched ? matched[1] + '.' + matched[2] + '.' + matched[3] : value;
-}
-
-// 분석 시각은 요약 바에서 'M월 D일'로 짧게 보여준다. 서버 첫 렌더와 브라우저가 자정 근처에서 다른 날짜를 내지 않도록 서울 시간으로 고정한다.
-const monthDayFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' });
-function formatMonthDay(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  // ko-KR 숫자 형식은 '12. 6.'으로 나오므로 월·일 숫자만 꺼내 'M월 D일'로 조립한다.
-  const parts = monthDayFormat.formatToParts(date);
-  const month = parts.find((part) => part.type === 'month')?.value;
-  const day = parts.find((part) => part.type === 'day')?.value;
-  return month && day ? month + '월 ' + day + '일' : '';
 }
 
 function StatusMark({ tone }: { tone: 'success' | 'warning' | 'pending' | 'off' }) {

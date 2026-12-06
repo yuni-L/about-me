@@ -100,6 +100,7 @@ export type ConnectionSummary = {
   reading?: ReadingStatus;
   latestReading?: ReadingResult;
   latestScope?: ReadingScope;
+  questionStorage?: { identity: string; expiresAt: number } | null;
 };
 
 export type NotionReturnPath = '/' | '/sources';

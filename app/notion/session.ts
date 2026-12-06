@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { readingExclusion } from './reading-contract';
@@ -113,8 +113,10 @@ function latestReadingScope({ result, sources }: { result: ReadingResult; source
 // 권한을 잃은 노트와 그 노트에 의존하는 발견만 응답에서 제외한다. 저장 결과는 그대로 둔다.
 function visibleReading({ result, deniedSources }: { result: ReadingResult; deniedSources: Set<string> }) {
   if (!deniedSources.size) return result;
+  // 같은 노트를 읽을 수 있는 출처가 하나라도 남아 있으면 근거로 계속 사용한다.
   const deniedNotes = new Set(result.notes.filter(({ sourceIdentifiers }) =>
-    sourceIdentifiers.some((identifier) => deniedSources.has(identifier))).map(({ identifier }) => identifier));
+    sourceIdentifiers.length > 0 && sourceIdentifiers.every((identifier) => deniedSources.has(identifier)))
+    .map(({ identifier }) => identifier));
   if (!deniedNotes.size) return result;
   const isVisible = (finding: Discovery) => !finding.evidence.some(({ noteId }) => deniedNotes.has(noteId));
   return {
@@ -134,6 +136,11 @@ export function summarizeSession(session?: NotionSession): ConnectionSummary {
   const deniedSources = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));
   const stored = session?.tokens ? session.latestReading : undefined;
   const latestReading = stored ? visibleReading({ result: stored, deniedSources }) : undefined;
+  // 자동 토큰 갱신과 재분석에는 유지하고, 브라우저 세션이나 자격 증명이 바뀌면 새 저장 키를 쓴다.
+  const questionStorage = session?.tokens && session.expiresAt > Date.now() && sources.length
+    ? { identity: createHash('sha256').update(JSON.stringify([session.identifier, session.credentialRevision])).digest('hex'),
+      expiresAt: session.expiresAt }
+    : null;
   return {
     connection: session?.tokens ? 'connected' : session?.reconnect ? 'expired' : 'disconnected',
     busy: session?.busy ?? false,
@@ -142,5 +149,6 @@ export function summarizeSession(session?: NotionSession): ConnectionSummary {
     reading: session?.reading,
     latestReading,
     latestScope: stored && session ? latestReadingScope({ result: stored, sources: session.sources }) : undefined,
+    questionStorage,
   };
 }

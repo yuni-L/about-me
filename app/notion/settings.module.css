@@ -396,8 +396,38 @@
 .shift { display: grid; gap: .45rem; padding-bottom: 18px; }
 .shift + .shift { padding-top: 18px; border-top: 1px solid var(--line); }
 .shift h3 { margin: 0; font-size: 1.1rem; line-height: 1.45; }
-.timeline { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; margin: .4rem 0 0; padding: 0; list-style: none; }
-.timeline li { display: grid; align-content: start; gap: .25rem; padding-top: 12px; border-top: 2px solid var(--accent); font-size: .875rem; }
+/* 목록 하나에서 첫 점과 마지막 점의 중심만 연결한다. */
+.timeline {
+  --mark: 12px;
+  --timeline-gap: 16px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--timeline-count), minmax(0, 1fr));
+  gap: var(--timeline-gap);
+  margin: .4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.timeline:has(> li + li)::before {
+  position: absolute;
+  top: calc(var(--mark) / 2 - 1px);
+  left: calc(var(--mark) / 2);
+  right: calc((100% - (var(--timeline-count) - 1) * var(--timeline-gap)) / var(--timeline-count) - var(--mark) / 2);
+  height: 2px;
+  background: var(--accent);
+  content: '';
+}
+.timeline > li { position: relative; display: grid; align-content: start; gap: .25rem; padding-top: calc(var(--mark) + 10px); font-size: .875rem; }
+.timelineMark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--mark);
+  height: var(--mark);
+  border-radius: 50%;
+  background: var(--accent);
+}
+.timelineBody { display: grid; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
 .timeline q, .findingEvidence q { color: var(--ink); line-height: 1.7; overflow-wrap: anywhere; }
 .timeline a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 700; }
 @media (min-width: 761px) and (max-width: 980px) {
@@ -407,8 +437,23 @@
 @media (max-width: 760px) {
   .discoveryHome { padding: 32px 20px 0; }
   .discoveryGrid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-  .timeline { grid-auto-flow: row; grid-auto-columns: auto; gap: 0; padding-left: 14px; border-left: 2px solid var(--accent); }
-  .timeline li { padding-top: 0; padding-bottom: 14px; border-top: 0; }
+  .timeline {
+    --timeline-mark-top: 4px;
+    --timeline-mark-center: calc(var(--timeline-mark-top) + var(--mark) / 2);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(var(--timeline-count), auto);
+    gap: 0;
+  }
+  .timeline:has(> li + li)::before {
+    /* 마지막 행의 시작선을 기준으로 마지막 점의 중심까지만 이어 그린다. */
+    grid-row: 1 / -2;
+    inset: var(--timeline-mark-center) auto calc(-1 * var(--timeline-mark-center)) calc(var(--mark) / 2 - 1px);
+    width: 2px;
+    height: auto;
+  }
+  .timeline > li { padding: 0 0 16px calc(var(--mark) + 14px); }
+  .timeline > li:last-child { padding-bottom: 0; }
+  .timelineMark { top: var(--timeline-mark-top); }
 }
 
 /* 분석 결과가 있을 때의 홈: 요약 바와 범위 안내 */
@@ -433,7 +478,10 @@
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  padding: 0 18px;
+  padding: 8px 18px;
+  /* 좁은 화면에서 줄이 바뀌어도 글자를 가운데에 두고 행간을 유지한다. */
+  text-align: center;
+  line-height: 1.35;
   border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--surface);
@@ -458,5 +506,92 @@
 .primaryLink { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
 @media (max-width: 760px) {
   .summaryActions { width: 100%; }
-  .summaryActions > * { flex: 1; }
+  /* 버튼 글자가 여러 줄로 접히지 않도록 최소 폭을 두고, 좁으면 다음 줄로 넘긴다. */
+  .summaryActions > * { flex: 1 1 auto; min-width: 9em; }
 }
+
+/* 자유 질문 화면 */
+.askScope { margin: 0; color: var(--sub); }
+.askForm { display: grid; gap: .6rem; }
+.askForm label { font-size: .9rem; font-weight: 700; }
+.askForm textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 12px 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.6;
+  resize: vertical;
+}
+.askForm textarea:disabled { opacity: .7; }
+.askStages { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; color: var(--sub); font-size: .9rem; }
+.askStages li[data-status='done'] { color: var(--accent); }
+.askStages li[data-status='current'] { color: var(--ink); font-weight: 700; }
+.answer { display: grid; gap: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+/* 사용자가 쓴 질문을 답변 제목으로 둔다. 긴 질문·줄바꿈도 그대로 보이게 한다. */
+.answerQuestion { margin: 0; font-size: 1.125rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.answerFormat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--sub); font-size: .8125rem; }
+.answerInsufficient { padding: 2px 8px; border: 1px solid var(--warm); border-radius: 999px; color: var(--warm); font-weight: 700; }
+.answerTableWrap { overflow-x: auto; }
+.answerTable { width: 100%; border-collapse: collapse; font-size: .925rem; }
+.answerTable th, .answerTable td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.answerTable thead th { color: var(--sub); font-size: .8125rem; }
+.answerTable tbody th { width: 28%; font-weight: 700; }
+.timelineBody > span:not([class]) { color: var(--ink); line-height: 1.7; }
+.findingEvidence a { overflow-wrap: anywhere; }
+
+/* 질문 진행: 세로 단계 표시(점+연결선) */
+.askHint { margin: 0; color: var(--sub); font-size: .8125rem; }
+.askSteps { position: relative; display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.askSteps > li { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; padding-bottom: 16px; }
+.askSteps > li:last-child { padding-bottom: 0; }
+.askSteps > li:not(:last-child)::before {
+  position: absolute;
+  top: 22px;
+  bottom: 0;
+  left: 10px;
+  width: 2px;
+  background: var(--line);
+  content: '';
+}
+.askSteps > li[data-status='done']:not(:last-child)::before { background: var(--accent); }
+.askStepMark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--control-line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+.askSteps > li[data-status='done'] .askStepMark { border-color: var(--accent); background: var(--accent); }
+.askSteps > li[data-status='current'] .askStepMark { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft, rgba(107, 74, 50, .15)); }
+.askStepBody { display: grid; gap: .35rem; min-width: 0; padding-top: 1px; }
+.askStepBody p { margin: 0; color: var(--sub); font-size: .875rem; }
+.askStepLabel { color: var(--sub); }
+.askSteps > li[data-status='done'] .askStepLabel { color: var(--ink); }
+.askSteps > li[data-status='current'] .askStepLabel { color: var(--ink); font-weight: 700; }
+.askChips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.askChips li { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--sub); font-size: .8125rem; overflow-wrap: anywhere; }
+.askProgressBar { display: flex; align-items: center; gap: 10px; color: var(--sub); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.askProgressBar progress { flex: 1; max-width: 260px; height: 8px; accent-color: var(--accent); }
+.askTrace summary { display: flex; align-items: center; min-height: 44px; color: var(--sub); cursor: pointer; }
+.askTrace[open] summary { margin-bottom: 8px; }
+
+/* 질문 기록: 최신 답변만 펼치고, 이전 기록은 질문 제목만 한 줄씩 접어 둔다. */
+.askHistory { display: grid; gap: 12px; justify-items: start; }
+.askHistoryList { display: grid; gap: 12px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.askHistoryList > li { display: grid; gap: 8px; }
+.askHistoryItem { border-top: 1px solid var(--line); }
+.askHistoryItem summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.askHistoryTitle { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.askHistoryItem[open] summary { margin-bottom: 8px; }
+.askHistoryActions { display: flex; justify-content: flex-end; }
+.textButton { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--sub); font: inherit; font-size: .875rem; text-decoration: underline; cursor: pointer; }
+.textButton:hover { color: inherit; }

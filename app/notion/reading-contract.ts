@@ -22,6 +22,7 @@ export type ReadingSource = {
 export type ReadNote = {
   identifier: string;
   address: string;
+  title?: string;
   date: string | null;
   dateEvidence: 'property' | 'body' | null;
   sourceIdentifiers: string[];

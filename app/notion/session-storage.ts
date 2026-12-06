@@ -28,7 +28,7 @@ const finding = z.object({
 const reading = z.object({
   finishedAt: z.iso.datetime(), partial: z.boolean(), listed: z.number().int().nonnegative(),
   notes: z.array(z.object({
-    identifier: z.string(), address: z.string(), date: z.string().nullable(),
+    identifier: z.string(), address: z.string(), title: z.string().max(160).optional(), date: z.string().nullable(),
     dateEvidence: z.enum(['property', 'body']).nullable(), sourceIdentifiers: z.array(sessionIdentifier),
   })),
   sources: z.array(z.object({

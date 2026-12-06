@@ -19,7 +19,7 @@ export type AskEvent =
   | { type: 'format'; format: AnswerView['format'] }
   // scope: 서버가 이 답변에 실제로 쓴 분석·접근 범위 값. 화면은 이 값으로 기록의 범위를 저장한다.
   | { type: 'answer'; answer: AnswerView; usage?: AnalysisUsage; scope?: string }
-  | { type: 'error'; message: string; usage?: AnalysisUsage; connectionInvalidated?: boolean };
+  | { type: 'error'; message: string; usage?: AnalysisUsage; connectionInvalidated?: boolean; discoveryUnavailable?: boolean };
 
 // 답변이 참조하는 노트. 서버가 실제로 읽은 노트만 담고, 원문 링크는 읽은 노트의 주소만 쓴다.
 export type AnswerNote = { id: string; title?: string; date?: string; address: string };

@@ -3,19 +3,21 @@ import { DiscoveryGenerationError } from './discovery-generator';
 import { withNotionClient } from './notion-client';
 import { addUsage, maximumQuestionNotes } from './question-contract';
 import type { AnswerView, AskEvent, QuestionCandidate, QuestionGenerator } from './question-contract';
-import type { AnalysisUsage, ReadNote, ReadingResult } from './reading-contract';
+import type { AnalysisUsage, Discovery, ReadNote, ReadingResult } from './reading-contract';
 import { readQuestionNotes } from './reading-runtime';
 import { persistConnections, runSessionWork } from './session';
 import type { NotionSession } from './session';
-import { questionScope } from './discovery-scope';
+import { discoveryScope, questionScope } from './discovery-scope';
 
 export { questionScope };
 
 // 브라우저 저장값을 같은 분석·접근 범위에서만 복원한다. 원래 식별자는 화면에 보내지 않는다.
-export function questionStorageScope({ result, session }: { result: ReadingResult; session: NotionSession }) {
-  const notes = [...questionScope({ result, session }).keys()].sort();
-  if (!notes.length) return;
-  return createHash('sha256').update(JSON.stringify([session.identifier, session.credentialRevision, result.finishedAt, notes])).digest('hex');
+export function questionStorageScope({ result, session, discoveryId }: { result: ReadingResult; session: NotionSession; discoveryId?: string }) {
+  const scope = discoveryId === undefined ? questionScope({ result, session }) : discoveryScope({ result, session, discoveryId })?.scope;
+  if (!scope?.size) return;
+  const key = [session.identifier, session.credentialRevision, result.finishedAt, [...scope.keys()].sort()];
+  if (discoveryId !== undefined) key.push(discoveryId);
+  return createHash('sha256').update(JSON.stringify(key)).digest('hex');
 }
 
 // 지금 범위의 노트를 연결 값과 묶은 해시로만 화면에 보낸다. 화면은 기록의 노트 ID를 같은 방식으로 해시해 대조한다.
@@ -28,9 +30,9 @@ function selectedNote({ identifier, date, title }: ReadNote) {
 }
 
 // 제목을 수집하기 전 분석도 사용할 수 있도록 검증된 발견 제목을 관련 노트의 검색 단서로 보탠다.
-function questionCandidates({ scope, result }: { scope: Map<string, ReadNote>; result: ReadingResult }): QuestionCandidate[] {
+function questionCandidates({ scope, findings }: { scope: Map<string, ReadNote>; findings: Discovery[] }): QuestionCandidate[] {
   const hints = new Map<string, Set<string>>();
-  for (const finding of result.findings ?? (result.finding ? [result.finding] : [])) {
+  for (const finding of findings) {
     if (!finding.evidence.every(({ noteId }) => scope.has(noteId))) continue;
     for (const { noteId } of finding.evidence) {
       const titles = hints.get(noteId) ?? new Set<string>();
@@ -44,8 +46,8 @@ function questionCandidates({ scope, result }: { scope: Map<string, ReadNote>; r
 }
 
 // 선택 결과를 서버의 허용 목록과 다시 대조하고, 중복을 제거한 최대 20개의 페이지만 읽는다.
-export async function runQuestion({ session, result, question, signal, generator, emit }: {
-  session: NotionSession; result: ReadingResult; question: string; signal: AbortSignal;
+export async function runQuestion({ session, result, question, discoveryId, signal, generator, emit }: {
+  session: NotionSession; result: ReadingResult; question: string; discoveryId?: string; signal: AbortSignal;
   generator: QuestionGenerator; emit: (event: AskEvent) => void;
 }) {
   return runSessionWork({ session, run: async () => {
@@ -61,8 +63,15 @@ export async function runQuestion({ session, result, question, signal, generator
     try {
       checkSession();
       emit({ type: 'stage', stage: 'search' });
-      const scope = questionScope({ result, session });
-      const selection = await generator.selectNotes({ question, candidates: questionCandidates({ scope, result }), signal });
+      const discovery = discoveryId === undefined ? undefined : discoveryScope({ result, session, discoveryId });
+      const scope = discoveryId === undefined ? questionScope({ result, session }) : discovery?.scope;
+      if (!scope?.size) {
+        emit({ type: 'error', message: '현재 범위에서 물어볼 근거 기록을 찾지 못했어요.', discoveryUnavailable: discoveryId !== undefined || undefined });
+        return;
+      }
+      // 이어 묻기는 해당 발견만 검색 단서로 사용한다. 후보에 없는 모델 응답은 아래에서 다시 버린다.
+      const findings = discovery ? [discovery.finding] : result.findings ?? (result.finding ? [result.finding] : []);
+      const selection = await generator.selectNotes({ question, candidates: questionCandidates({ scope, findings }), signal });
       usage = selection.usage;
       checkSession();
       const selected = [...new Set(selection.identifiers)].flatMap((identifier) => scope.get(identifier) ?? []).slice(0, maximumQuestionNotes);
@@ -88,7 +97,7 @@ export async function runQuestion({ session, result, question, signal, generator
       }
       // 모델이 쓴 답변에서 검증을 통과하거나 강등된 형식만 화면에 확정해서 보낸다.
       emit({ type: 'format', format: answer.format });
-      emit({ type: 'answer', answer, usage, scope: questionStorageScope({ result, session }) });
+      emit({ type: 'answer', answer, usage, scope: questionStorageScope({ result, session, discoveryId }) });
     } catch (error) {
       if (signal.aborted) return;
       const modelError = error instanceof DiscoveryGenerationError ? error : undefined;

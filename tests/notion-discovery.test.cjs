@@ -41,6 +41,19 @@ test('이어 묻기와 비교는 현재 접근 가능하며 해당 발견의 근
   const scoped = discoveryScope({ result, session, discoveryId });
   assert.deepEqual([...scoped.scope.keys()].sort(), [first.identifier, middle.identifier, last.identifier]);
   assert.deepEqual(comparisonPair(scoped), [first, last]);
-  assert.deepEqual(discoveryActions({ result, session })[discoveryId], { followUp: true, compare: true, noteCount: 3 });
+  assert.deepEqual(discoveryActions({ result, session })[discoveryId], { followUp: true, compare: true, noteCount: 3, evidenceCount: 4 });
   assert.equal(discoveryScope({ result, session, discoveryId: '0'.repeat(32) }), undefined);
+});
+
+test('막대 건수는 같은 노트를 중복 집계하지 않고 오래된 결과에 실제로 포함된 노트만 센다', () => {
+  const missing = note('e', '2027-01-01', 'active');
+  const result = withDiscoveryIdentifiers({ notes: [first, outside], findings: [{
+    ...finding, kind: 'interest', evidence: [{ noteId: first.identifier }, { noteId: first.identifier },
+      { noteId: outside.identifier }, { noteId: missing.identifier }],
+  }] });
+  const session = { sources: [{ identifier: 'active', state: 'readable' }] };
+  const { discoveryId } = result.findings[0];
+  assert.deepEqual(discoveryActions({ result, session })[discoveryId], {
+    followUp: true, compare: false, noteCount: 1, evidenceCount: 2,
+  });
 });

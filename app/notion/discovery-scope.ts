@@ -63,12 +63,15 @@ export function comparisonPair({ finding, scope }: { finding: Discovery; scope: 
 export function discoveryActions({ result, session }: { result: ReadingResult; session: NotionSession }) {
   const scope = questionScope({ result, session });
   const findings = result.findings ?? (result.finding ? [result.finding] : []);
+  const visibleNotes = new Set(result.notes.map(({ identifier }) => identifier));
   const actions: Record<string, DiscoveryActions> = {};
   for (const finding of findings) {
     if (!finding.discoveryId) continue;
     const evidence = evidenceScope({ finding, scope });
+    // 막대는 지금 표시하는 분석 결과의 고유 근거, 이어 묻기는 지금 다시 읽을 수 있는 근거를 센다.
+    const evidenceCount = new Set(finding.evidence.map(({ noteId }) => noteId).filter((noteId) => visibleNotes.has(noteId))).size;
     actions[finding.discoveryId] = { followUp: evidence.size > 0, compare: Boolean(comparisonPair({ finding, scope: evidence })),
-      noteCount: evidence.size };
+      noteCount: evidence.size, evidenceCount };
   }
   return actions;
 }

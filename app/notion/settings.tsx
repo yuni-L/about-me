@@ -8,6 +8,7 @@ import type { Discovery, DiscoveryEvidence, ReadingIssue, ReadingResult, Reading
 import { readingActive, readingExclusion } from './reading-contract';
 import type { ConnectionAction, ConnectionSummary, SourceSummary } from './source';
 import { maximumSources } from './source';
+import type { DiscoveryActions } from './discovery-contract';
 import { formatDate, formatMonthDay } from './format';
 import { Timeline } from './timeline';
 import { useNotionConnection } from './use-notion-connection';
@@ -111,7 +112,7 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
 
   // 홈은 연결과 분석 상태에 맞는 행동을 보여준다. 노트 종이는 '/sources'에서만 보여준다.
   if (view === 'home') {
-    return <DiscoveryScreen connected={connected} result={latest} scope={summary.latestScope} reading={reading} isReading={connected && isReading} notice={notice} activity={activity}
+    return <DiscoveryScreen connected={connected} result={latest} discoveryActions={summary.discoveryActions} scope={summary.latestScope} reading={reading} isReading={connected && isReading} notice={notice} activity={activity}
       startEnabled={startEnabled} startReason={startReason} analysisConfigured={summary.analysisConfigured} sourceNames={sourceLabels}
       onStart={startReading} onCancel={cancelReading} />;
   }
@@ -331,8 +332,8 @@ function discoveriesOf(result: ReadingResult): Discovery[] {
 
 // 분석 결과가 있을 때의 홈. 요약 바(분석 범위·시각과 다시 분석·소스 관리), 범위 안내 한 번, 발견 목록 순서로 보여준다.
 // 분석 진행·실패·취소는 요약 바 자리에서 한 줄로 알리고, 새 결과로 바뀌기 전까지 마지막 발견을 유지한다.
-function DiscoveryScreen({ connected, result, scope, reading, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel }: {
-  connected: boolean; result?: ReadingResult; scope?: ResultScope; reading?: ReadingStatus; isReading: boolean; notice: string; activity: string;
+function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel }: {
+  connected: boolean; result?: ReadingResult; discoveryActions?: Record<string, DiscoveryActions>; scope?: ResultScope; reading?: ReadingStatus; isReading: boolean; notice: string; activity: string;
   startEnabled: boolean; startReason: string; analysisConfigured?: boolean; sourceNames: Array<{ identifier: string; name: string }>;
   onStart: () => void; onCancel: (identifier: string) => void;
 }) {
@@ -373,7 +374,7 @@ function DiscoveryScreen({ connected, result, scope, reading, isReading, notice,
           {tabScopeUnverified && <li>{tabCopy.scopeUnverified}</li>}
         </ul>
       </details>}
-      {result && (discoveries.length ? <DiscoveryContent result={result} discoveries={discoveries} removedSources={scope?.removedSourceIdentifiers ?? []} />
+      {result && (discoveries.length ? <DiscoveryContent result={result} discoveries={discoveries} actions={discoveryActions} removedSources={scope?.removedSourceIdentifiers ?? []} />
         : analysisConfigured !== false && <p className={styles.discoveryEmpty}>근거가 충분한 발견을 찾지 못했어요.</p>)}
       {!result && !isReading && <div className={styles.emptyHome}>
         <p>{connected ? '아직 발견이 없어요. 독서노트를 분석하면 관심사와 생각의 흐름을 찾아 드려요.'
@@ -398,21 +399,29 @@ function resultSummary({ result, scope }: { result: ReadingResult; scope?: Resul
 
 // 반복 관심사(근거 노트 수)와 생각의 흐름(날짜가 확인된 감상)을 나눠 보여준다. 원문 링크는 실제로 읽은 노트 주소만 쓴다.
 // 결과 뒤에 출처가 모두 삭제된 근거 노트가 하나라도 있는 발견에는 그 사실을 표시한다.
-function DiscoveryContent({ result, discoveries, removedSources }: { result: ReadingResult; discoveries: Discovery[]; removedSources: string[] }) {
+function DiscoveryContent({ result, discoveries, removedSources, actions }: {
+  result: ReadingResult; discoveries: Discovery[]; removedSources: string[]; actions?: Record<string, DiscoveryActions>;
+}) {
   const notesById = new Map(result.notes.map((note) => [note.identifier, note]));
   const removed = new Set(removedSources);
   const withNotes = discoveries.map((discovery) => {
+    const seen = new Set<string>();
     const evidence = discovery.evidence.flatMap((item) => {
       const note = notesById.get(item.noteId);
+      if (!note || seen.has(item.noteId)) return [];
+      seen.add(item.noteId);
       // 지금도 등록된 다른 소스에 속한 노트는 그대로 유효하므로, 모든 출처가 삭제된 노트만 삭제 표시 대상으로 본다.
-      return note ? [{ ...item, address: note.address, fromRemoved: note.sourceIdentifiers.length > 0 && note.sourceIdentifiers.every((source) => removed.has(source)) }] : [];
+      return [{ ...item, date: item.date ?? note.date ?? undefined, address: note.address,
+        fromRemoved: note.sourceIdentifiers.length > 0 && note.sourceIdentifiers.every((source) => removed.has(source)) }];
     });
-    return { ...discovery, evidence, includesRemoved: evidence.some((item) => item.fromRemoved) };
+    const availability = discovery.discoveryId && actions?.[discovery.discoveryId];
+    const evidenceCount = availability ? availability.evidenceCount : evidence.length;
+    return { ...discovery, evidence, evidenceCount, includesRemoved: evidence.some((item) => item.fromRemoved) };
   }).filter((discovery) => discovery.evidence.length > 0);
   const interests = withNotes.filter((discovery) => discovery.kind === 'interest');
   const shifts = withNotes.filter((discovery) => discovery.kind === 'shift');
   if (!interests.length && !shifts.length) return <p className={styles.discoveryEmpty}>근거가 충분한 발견을 찾지 못했어요.</p>;
-  const largest = Math.max(1, ...interests.map((discovery) => discovery.evidence.length));
+  const largest = Math.max(1, ...interests.map((discovery) => discovery.evidenceCount));
   return <div className={styles.discoveryGrid}>
       {interests.length > 0 && <section className={styles.discoveryBlock} aria-labelledby="interest-heading">
         <h2 id="interest-heading">반복 관심사</h2>
@@ -421,14 +430,15 @@ function DiscoveryContent({ result, discoveries, removedSources }: { result: Rea
             <details className={styles.interest}>
               <summary>
                 <span className={styles.interestTitle}>{discovery.title}</span>
-                <span className={styles.interestCount}>노트 {discovery.evidence.length}개</span>
+                <span className={styles.interestCount}>근거 노트 {discovery.evidenceCount}개</span>
                 <span className={styles.interestBar} aria-hidden="true">
-                  <span style={{ width: (discovery.evidence.length / largest) * 100 + '%' }} />
+                  <span style={{ width: (discovery.evidenceCount / largest) * 100 + '%' }} />
                 </span>
                 {discovery.includesRemoved && <span className={styles.removedNote}>{removedSourceNote}</span>}
               </summary>
               <p className={styles.findingSummary}>{discovery.summary}</p>
               <EvidenceList evidence={discovery.evidence} label={discovery.title + ' 근거 기록'} />
+              <DiscoveryCardActions discoveryId={discovery.discoveryId} actions={actions} />
             </details>
           </li>)}
         </ul>
@@ -440,9 +450,20 @@ function DiscoveryContent({ result, discoveries, removedSources }: { result: Rea
           {discovery.includesRemoved && <p className={styles.removedNote}>{removedSourceNote}</p>}
           <p className={styles.findingSummary}>{discovery.summary}</p>
           <EvidenceList evidence={discovery.evidence} label={discovery.title + ' 시점별 기록'} timeline />
+          <DiscoveryCardActions discoveryId={discovery.discoveryId} actions={actions} />
         </article>)}
       </section>}
     </div>;
+}
+
+// 현재 연결 범위를 검증할 수 있는 발견만 이어 묻기와 비교로 연결한다.
+function DiscoveryCardActions({ discoveryId, actions }: { discoveryId?: string; actions?: Record<string, DiscoveryActions> }) {
+  const availability = discoveryId ? actions?.[discoveryId] : undefined;
+  if (!discoveryId || !availability?.followUp) return null;
+  return <div className={styles.summaryActions}>
+    <Link href={'/ask?discovery=' + discoveryId} className={styles.barLink}>이 발견에 이어 묻기</Link>
+    {availability.compare && <Link href={'/compare/' + discoveryId} className={styles.barLink}>근거 기록 비교하기</Link>}
+  </div>;
 }
 
 function EvidenceList({ evidence, label, timeline = false }: {
@@ -452,9 +473,19 @@ function EvidenceList({ evidence, label, timeline = false }: {
     ? <a href={item.address} target="_blank" rel="noopener noreferrer">근거 {index + 1} 원문 열기</a>
     : <span>근거 {index + 1}</span>;
   if (timeline) {
-    return <Timeline label={label} items={evidence.map((item, index) => ({
-      key: item.noteId, date: item.date, content: <>{item.quote && <q>{item.quote}</q>}{link(item, index)}</>,
-    }))} />;
+    return <Timeline label={label} items={evidence.map((item) => {
+      const date = item.date ? formatDate(item.date) : '날짜 미상';
+      return {
+        key: item.noteId,
+        date: item.date,
+        preview: item.quote ? <q>{item.quote}</q> : '확인된 인용이 없어요',
+        content: <>
+          {item.quote && <q>{item.quote}</q>}
+          {item.address.startsWith('https://')
+            && <a href={item.address} target="_blank" rel="noopener noreferrer">{date} 원문 열기</a>}
+        </>,
+      };
+    })} />;
   }
   return <ol className={styles.findingEvidence} aria-label={label}>
     {evidence.map((item, index) => <li key={item.noteId}>

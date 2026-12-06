@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { z } from 'zod';
+import * as z from 'zod/v4';
 import { claudeQuestionGenerator } from '../../../notion/answer-generator';
 import { browserSession, isSameOriginRequest, loopbackOrigin, privateHeaders } from '../../../notion/http';
 import { askReadiness, maximumQuestionLength, questionConnectionHeader } from '../../../notion/question-contract';

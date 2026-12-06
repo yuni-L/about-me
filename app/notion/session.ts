@@ -1,0 +1,74 @@
+import { randomUUID } from 'node:crypto';
+import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
+import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+import type { ConnectionSummary, Source } from './source';
+
+export const notionSessionCookie = 'about-me-notion-session';
+export const notionSessionSeconds = 8 * 60 * 60;
+
+export type NotionAuthorization = { state: string; expiresAt: number; verifier?: string };
+export type NotionSession = {
+  identifier: string;
+  callbackAddress: URL;
+  expiresAt: number;
+  sources: Source[];
+  busy: boolean;
+  reconnect: boolean;
+  clientInformation?: OAuthClientInformationMixed;
+  discovery?: OAuthDiscoveryState;
+  tokens?: OAuthTokens;
+  authorization?: NotionAuthorization;
+};
+
+// 브라우저에는 세션 식별자 쿠키만 보낸다. OAuth 상태와 토큰은 서버 프로세스 메모리에 둔다.
+const cache = globalThis as typeof globalThis & { aboutMeNotionSessions?: Map<string, NotionSession> };
+const sessions = cache.aboutMeNotionSessions ??= new Map<string, NotionSession>();
+
+function pruneSessions() {
+  for (const [identifier, session] of sessions) {
+    if (session.expiresAt <= Date.now()) sessions.delete(identifier);
+  }
+}
+
+// 만료 세션을 정리하고 세션을 시작한 앱 주소와 요청 출처가 일치하는지 확인한다.
+export function getSession({ identifier, origin }: { identifier?: string; origin: string }) {
+  pruneSessions();
+  const session = identifier ? sessions.get(identifier) : undefined;
+  return session?.callbackAddress.origin === origin ? session : undefined;
+}
+
+export function createSession(origin: string) {
+  pruneSessions();
+  if (sessions.size >= 32) return;
+  const session: NotionSession = {
+    identifier: randomUUID(),
+    callbackAddress: new URL('/api/notion/callback', origin),
+    expiresAt: Date.now() + notionSessionSeconds * 1000,
+    sources: [],
+    busy: false,
+    reconnect: false,
+  };
+  sessions.set(session.identifier, session);
+  return session;
+}
+
+// 호출부에서 동시 요청을 차단한다. 작업이 실패해도 잠금을 풀어 다시 시도할 수 있게 한다.
+export async function runSessionWork<Result>({ session, run }: { session: NotionSession; run: () => Promise<Result> }) {
+  session.busy = true;
+  try {
+    return await run();
+  } finally {
+    session.busy = false;
+  }
+}
+
+// 연결 상태와 행 표시에 필요한 정보만 브라우저 응답에 담는다.
+export function summarizeSession(session?: NotionSession): ConnectionSummary {
+  return {
+    connection: session?.tokens ? 'connected' : session?.reconnect ? 'expired' : 'disconnected',
+    busy: session?.busy ?? false,
+    sources: session?.sources.map(({ identifier, address, title, state, kind, viewIdentifier }) => ({
+      identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier),
+    })) ?? [],
+  };
+}

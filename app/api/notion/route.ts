@@ -1,0 +1,43 @@
+import type { NextRequest } from 'next/server';
+import { executeConnectionAction } from '../../notion/connection-actions';
+import { browserSession, isSameOriginRequest, loopbackOrigin, sessionResponse } from '../../notion/http';
+
+export const runtime = 'nodejs';
+
+const unsupportedOriginMessage = '이 주소에서는 Notion에 연결할 수 없어요. 브라우저에서 http://localhost:3000/을 열어 주세요.';
+
+// 첫 화면과 OAuth 복귀 시 브라우저 세션의 현재 상태를 읽는다.
+export function GET(request: NextRequest) {
+  const origin = loopbackOrigin(request);
+  if (!origin) return sessionResponse({ status: 403, message: unsupportedOriginMessage });
+  return sessionResponse({ session: browserSession({ request, origin }) });
+}
+
+// 요청 출처와 JSON 형식을 검사한 뒤 유효한 요청만 세션 액션으로 전달한다.
+export async function POST(request: NextRequest) {
+  const origin = loopbackOrigin(request);
+  if (!origin) return sessionResponse({ status: 403, message: unsupportedOriginMessage });
+  if (!isSameOriginRequest(request, origin)) {
+    return sessionResponse({ status: 403, message: '브라우저에서 요청을 보낸 앱 주소를 확인하지 못했어요. http://localhost:3000/을 새 탭에 직접 열어 주세요.' });
+  }
+  if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') ?? '')) {
+    return sessionResponse({ status: 415, message: '연결 요청 형식이 올바르지 않아요. 페이지를 새로고침해 주세요.' });
+  }
+
+  const existingSession = browserSession({ request, origin });
+  const requestText = await request.text();
+  if (requestText.length > 4096) {
+    return sessionResponse({ session: existingSession, status: 413, message: '링크가 너무 길어요.' });
+  }
+
+  let input: Record<string, unknown>;
+  try {
+    const parsedInput: unknown = JSON.parse(requestText);
+    if (!parsedInput || typeof parsedInput !== 'object' || Array.isArray(parsedInput)) throw new Error('Expected a JSON object');
+    input = parsedInput as Record<string, unknown>;
+  } catch {
+    return sessionResponse({ session: existingSession, status: 400, message: '요청을 읽을 수 없어요.' });
+  }
+
+  return sessionResponse(await executeConnectionAction({ input, existingSession, origin }));
+}

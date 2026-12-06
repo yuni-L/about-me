@@ -1,0 +1,163 @@
+import { randomUUID } from 'node:crypto';
+import { closeSync, constants, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { OAuthClientInformationFullSchema, OAuthClientInformationSchema, OAuthTokensSchema } from '@modelcontextprotocol/sdk/shared/auth.js';
+import * as z from 'zod/v4';
+import type { ReadingResult } from './reading-contract';
+import type { NotionSession } from './session';
+import { parseSource } from './source';
+
+const sessionIdentifier = z.uuid();
+const sourceSchema = z.object({
+  identifier: sessionIdentifier, address: z.string(), state: z.enum(['pending', 'readable', 'unavailable', 'error']),
+  title: z.string().max(160).optional(), kind: z.enum(['page', 'database', 'data-source', 'view']).optional(),
+});
+const storedConnection = z.object({
+  identifier: sessionIdentifier, callbackAddress: z.string().regex(/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/api\/notion\/callback$/),
+  expiresAt: z.number().int(), sources: z.array(sourceSchema).max(20), reconnect: z.boolean(), credentialRevision: sessionIdentifier.optional(),
+  tokens: OAuthTokensSchema.optional(), clientInformation: z.union([OAuthClientInformationFullSchema, OAuthClientInformationSchema]).optional(),
+});
+const storedConnections = z.object({ version: z.literal(1), sessions: z.array(storedConnection).max(32) });
+const usage = z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() });
+const failureCounts = z.record(z.string(), z.number().int().nonnegative());
+const finding = z.object({
+  title: z.string(), kind: z.enum(['interest', 'shift']), summary: z.string(),
+  evidence: z.array(z.object({ noteId: z.string(), quote: z.string().optional(), date: z.string().optional() })),
+});
+const reading = z.object({
+  finishedAt: z.iso.datetime(), partial: z.boolean(), listed: z.number().int().nonnegative(),
+  notes: z.array(z.object({
+    identifier: z.string(), address: z.string(), date: z.string().nullable(),
+    dateEvidence: z.enum(['property', 'body']).nullable(), sourceIdentifiers: z.array(sessionIdentifier),
+  })),
+  sources: z.array(z.object({
+    identifier: sessionIdentifier, listed: z.number().int().nonnegative(), listComplete: z.boolean(), tabScopeUnverified: z.boolean(),
+    issues: z.array(z.enum(['page-list-unverified', 'tab-required', 'access-unconfirmed', 'list-incomplete', 'body-incomplete', 'rate-limited'])),
+  })),
+  finding: finding.optional(), findings: z.array(finding).optional(), usage: usage.optional(),
+  bodyReport: z.object({ failures: failureCounts, formatFailures: failureCounts.optional(), recoveredSubtrees: z.number().int().nonnegative() }).optional(),
+});
+const savedReading = z.object({
+  sessionIdentifier, credentialRevision: sessionIdentifier.optional(), latest: reading,
+});
+const storedResults = z.discriminatedUnion('version', [
+  savedReading.extend({ version: z.literal(1) }),
+  z.object({ version: z.literal(2), sessions: z.array(savedReading).max(32) }),
+]);
+
+function outsideRepository(target: string) {
+  const distance = relative(realpathSync(process.cwd()), target);
+  return isAbsolute(distance) || distance === '..' || distance.startsWith('..' + sep);
+}
+
+// 설정 경로 자체와 실제 대상이 저장소 바깥이며 현재 사용자만 접근할 수 있는지 확인한다.
+function stateDirectory({ create }: { create: boolean }) {
+  const configured = process.env.ABOUT_ME_STATE_DIR?.trim();
+  const directory = configured ? resolve(configured) : join(homedir(), '.local', 'state', 'about-me');
+  if (!outsideRepository(directory)) throw new Error('Notion state directory must be outside the repository');
+  if (create) mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const actual = realpathSync(directory);
+  const info = statSync(actual);
+  if (!outsideRepository(actual) || !info.isDirectory() || (info.mode & 0o077) || info.uid !== process.getuid?.()) {
+    throw new Error('Notion state directory must be private');
+  }
+  return actual;
+}
+
+function readState(name: string): unknown {
+  try {
+    const file = openSync(join(stateDirectory({ create: false }), name), constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const metadata = fstatSync(file);
+      if (!metadata.isFile() || metadata.uid !== process.getuid?.() || (metadata.mode & 0o077) || metadata.size > 32 * 1024 * 1024) return;
+      return JSON.parse(readFileSync(file, 'utf8'));
+    } finally {
+      closeSync(file);
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+// 검증·실패·취소가 완료되기 전에는 마지막 정상 결과 파일을 덮지 않는다.
+function writeState({ name, value }: { name: string; value: unknown }) {
+  const directory = stateDirectory({ create: true });
+  // 런타임의 저장소 밖 파일을 빌드 추적 대상으로 삼지 않는다.
+  const temporary = join(/*turbopackIgnore: true*/ directory, '.' + randomUUID());
+  try {
+    const file = openSync(/*turbopackIgnore: true*/ temporary, 'wx', 0o600);
+    try {
+      writeFileSync(file, JSON.stringify(value));
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
+    renameSync(temporary, join(directory, name));
+  } finally {
+    try { unlinkSync(temporary); } catch { /* 쓰기 성공 시 이름을 이미 바꿨다. */ }
+  }
+}
+
+// 브라우저 세션과 OAuth 관련 데이터는 결과와 별도 파일에 넣는다. 진행 상태와 승인 코드는 저장하지 않는다.
+export function saveConnections(sessions: Iterable<NotionSession>) {
+  const active = [...sessions].filter((session) => session.expiresAt > Date.now()).map((session) => ({
+    identifier: session.identifier, credentialRevision: session.credentialRevision, expiresAt: session.expiresAt,
+    callbackAddress: session.callbackAddress.href, sources: session.sources, tokens: session.tokens,
+    clientInformation: session.clientInformation, reconnect: session.reconnect,
+  }));
+  writeState({ name: 'connections.json', value: storedConnections.parse({ version: 1, sessions: active }) });
+}
+
+function readSavedReadings() {
+  const state = storedResults.safeParse(readState('last-reading.json'));
+  if (!state.success) return [];
+  // 기존 단일 결과 파일도 그대로 읽어 다음 저장 때 세션별 형식으로 옮긴다.
+  return state.data.version === 1 ? [savedReading.parse(state.data)] : state.data.sessions;
+}
+
+export function saveReading({ session, latest, activeIdentifiers }: {
+  session: NotionSession; latest: ReadingResult; activeIdentifiers: ReadonlySet<string>;
+}) {
+  // 스키마가 허용하는 필드만 남겨 본문·모델 요청·API 키가 디스크에 섞이지 않게 한다.
+  const activeReadings = readSavedReadings().filter((entry) => activeIdentifiers.has(entry.sessionIdentifier)
+    && entry.sessionIdentifier !== session.identifier);
+  writeState({ name: 'last-reading.json', value: storedResults.parse({
+    version: 2, sessions: [...activeReadings, {
+      sessionIdentifier: session.identifier, credentialRevision: session.credentialRevision, latest,
+    }],
+  }) });
+}
+
+// 이전 메모리 전용 버전에서 이어 온 정상 결과를 첫 새 분석 전에 한 번 이관한다.
+export function preservePreviousReading({ session, activeIdentifiers }: {
+  session: NotionSession; activeIdentifiers: ReadonlySet<string>;
+}) {
+  const latest = session.latestReading;
+  if (!latest) return;
+  const exists = readSavedReadings().some((entry) => entry.sessionIdentifier === session.identifier
+    && entry.credentialRevision === session.credentialRevision);
+  if (!exists) saveReading({ session, latest, activeIdentifiers });
+}
+
+// 디스크의 URL은 다시 정규화하고, 결과는 같은 연결의 현재 범위 안에서만 복원한다.
+export function loadConnections(): NotionSession[] {
+  const parsed = storedConnections.safeParse(readState('connections.json'));
+  if (!parsed.success) return [];
+  const results = new Map(readSavedReadings().map((entry) => [entry.sessionIdentifier, entry]));
+  return parsed.data.sessions.flatMap((entry) => {
+    if (entry.expiresAt <= Date.now()) return [];
+    const sources = entry.sources.flatMap((source) => {
+      const canonical = parseSource(source.address);
+      return canonical ? [{ ...source, ...canonical }] : [];
+    });
+    const result = results.get(entry.identifier);
+    const matchingResult = result && result.credentialRevision === entry.credentialRevision && entry.tokens ? result.latest : undefined;
+    const sourceIdentifiers = new Set(sources.map(({ identifier }) => identifier));
+    const validNotes = matchingResult?.notes.every((note) =>
+      parseSource(note.address)?.pageIdentifier === note.identifier && note.sourceIdentifiers.length > 0
+      && note.sourceIdentifiers.every((identifier) => sourceIdentifiers.has(identifier)));
+    const latestReading: ReadingResult | undefined = validNotes ? matchingResult : undefined;
+    return [{ ...entry, callbackAddress: new URL(entry.callbackAddress), busy: false, sources, latestReading }];
+  });
+}

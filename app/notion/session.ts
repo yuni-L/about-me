@@ -1,0 +1,119 @@
+import { randomUUID } from 'node:crypto';
+import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
+import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { readingExclusion } from './reading-contract';
+import type { ReadingResult, ReadingStatus } from './reading-contract';
+import { loadConnections, preservePreviousReading, saveConnections, saveReading } from './session-storage';
+import type { ConnectionSummary, Source } from './source';
+
+export const notionSessionCookie = 'about-me-notion-browser';
+export const legacyNotionSessionCookie = 'about-me-notion-session';
+export const notionSessionSeconds = 8 * 60 * 60;
+
+export type NotionAuthorization = { state: string; expiresAt: number; verifier?: string };
+export type NotionSession = {
+  identifier: string;
+  callbackAddress: URL;
+  expiresAt: number;
+  credentialRevision?: string;
+  sources: Source[];
+  busy: boolean;
+  reconnect: boolean;
+  clientInformation?: OAuthClientInformationMixed;
+  discovery?: OAuthDiscoveryState;
+  tokens?: OAuthTokens;
+  authorization?: NotionAuthorization;
+  reading?: ReadingStatus;
+  latestReading?: ReadingResult;
+};
+
+// 브라우저에는 세션 식별자 쿠키만 보낸다. 서버 메모리는 진행 중 요청을 공유한다.
+const cache = globalThis as typeof globalThis & { aboutMeNotionSessions?: Map<string, NotionSession>; aboutMeRestoredConnections?: boolean };
+const sessions = cache.aboutMeNotionSessions ??= new Map<string, NotionSession>();
+
+function pruneSessions() {
+  if (!cache.aboutMeRestoredConnections) {
+    cache.aboutMeRestoredConnections = true;
+    for (const session of loadConnections()) {
+      if (!sessions.has(session.identifier)) sessions.set(session.identifier, session);
+    }
+  }
+  for (const [identifier, session] of sessions) {
+    if (session.expiresAt <= Date.now() && !session.busy) sessions.delete(identifier);
+  }
+}
+
+export function persistConnections() {
+  pruneSessions();
+  saveConnections(sessions.values());
+}
+
+function activeSessionIdentifiers() {
+  const now = Date.now();
+  return new Set([...sessions.values()].filter((session) => session.expiresAt > now).map((session) => session.identifier));
+}
+
+export function persistPreviousReading(session: NotionSession) {
+  preservePreviousReading({ session, activeIdentifiers: activeSessionIdentifiers() });
+}
+
+// 파일이 정상적으로 교체된 뒤에만 메모리의 최근 성공 결과도 갱신한다.
+export function persistCompletedReading({ session, latest }: { session: NotionSession; latest: ReadingResult }) {
+  if (session.expiresAt <= Date.now() || !session.tokens) throw new Error('Reading session expired');
+  persistConnections();
+  saveReading({ session, latest, activeIdentifiers: activeSessionIdentifiers() });
+  session.latestReading = latest;
+}
+
+// 만료 세션을 정리하고 세션을 시작한 앱 주소와 요청 출처가 일치하는지 확인한다.
+export function getSession({ identifier, origin }: { identifier?: string; origin: string }) {
+  pruneSessions();
+  const session = identifier ? sessions.get(identifier) : undefined;
+  return session?.callbackAddress.origin === origin && session.expiresAt > Date.now() ? session : undefined;
+}
+
+export function createSession(origin: string) {
+  pruneSessions();
+  if (sessions.size >= 32) return;
+  const session: NotionSession = {
+    identifier: randomUUID(),
+    callbackAddress: new URL('/api/notion/callback', origin),
+    expiresAt: Date.now() + notionSessionSeconds * 1000,
+    sources: [],
+    busy: false,
+    reconnect: false,
+  };
+  sessions.set(session.identifier, session);
+  return session;
+}
+
+// 호출부에서 동시 요청을 차단한다. 작업이 실패해도 잠금을 풀어 다시 시도할 수 있게 한다.
+export async function runSessionWork<Result>({ session, run }: { session: NotionSession; run: () => Promise<Result> }) {
+  session.busy = true;
+  try {
+    return await run();
+  } finally {
+    session.busy = false;
+  }
+}
+
+// 연결 상태와 행 표시에 필요한 정보만 브라우저 응답에 담는다.
+export function summarizeSession(session?: NotionSession): ConnectionSummary {
+  const sources = session?.sources.map(({ identifier, address, title, state, kind, viewIdentifier }) => {
+    const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier) };
+    return { ...source, readingExclusion: readingExclusion(source) };
+  }) ?? [];
+  const stored = session?.latestReading;
+  // 연결이나 목록 범위가 바뀐 경우 이전 결과를 현재 범위의 결과로 보여주지 않는다.
+  const lastMatches = stored && session?.tokens && stored.sources.length === sources.length
+    && stored.sources.every((entry) => sources.some((source) => source.identifier === entry.identifier
+      && (!entry.tabScopeUnverified || !source.readingExclusion)));
+  return {
+    connection: session?.tokens ? 'connected' : session?.reconnect ? 'expired' : 'disconnected',
+    busy: session?.busy ?? false,
+    analysisConfigured: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
+    sources,
+    reading: session?.reading,
+    latestReading: lastMatches ? stored : undefined,
+  };
+}

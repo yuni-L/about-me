@@ -100,7 +100,7 @@ export const freeQuestions = [
 export type Answer = 'timeline' | 'comparison' | 'insufficient' | 'change' | 'interest' | 'custom';
 
 export function answerFor(question: string, discovery?: Discovery): Answer {
-  if (discovery && question === discoveries[discovery].question) return discovery;
+  if (discovery) return question === discoveries[discovery].question ? discovery : 'custom';
   if (question === freeQuestions[0]) return 'timeline';
   if (question === freeQuestions[1]) return 'comparison';
   if (question === freeQuestions[2]) return 'insufficient';

@@ -94,6 +94,10 @@ export async function finishAuthorization({ session, parameters }: { session: No
   const code = parameters.get('code');
   const issuer = parameters.get('iss');
   if (!code || code.length > 4096 || (issuer && issuer !== notionOrigin)) return 'invalid';
+  // 같은 계정인지 직접 판별하지 않는다. MCP SDK가 토큰 응답을 표준 OAuth 필드로만 남겨 워크스페이스·사용자 식별자가
+  // 들어오지 않고, 계정을 묻는 MCP 도구는 실제 연결 없이 존재와 응답 형식을 확인할 수 없다.
+  // 대신 연결이 살아 있는 중의 재승인은 같은 연결로 보고(질문 기록·분석 결과 유지, 소스는 다시 확인),
+  // 만료 뒤 다시 연결하면 다른 계정일 수 있으므로 credentialRevision을 새로 만들어 이전 결과와 질문 기록을 쓰지 않는다.
   const alreadyConnected = Boolean(session.tokens);
   const result = await auth(createNotionOAuthProvider({ session, authorization }), {
     serverUrl: endpoint, authorizationCode: code, fetchFn: notionFetch,

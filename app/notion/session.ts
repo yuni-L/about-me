@@ -113,8 +113,10 @@ function latestReadingScope({ result, sources }: { result: ReadingResult; source
 // 권한을 잃은 노트와 그 노트에 의존하는 발견만 응답에서 제외한다. 저장 결과는 그대로 둔다.
 function visibleReading({ result, deniedSources }: { result: ReadingResult; deniedSources: Set<string> }) {
   if (!deniedSources.size) return result;
+  // 같은 노트를 읽을 수 있는 출처가 하나라도 남아 있으면 근거로 계속 사용한다.
   const deniedNotes = new Set(result.notes.filter(({ sourceIdentifiers }) =>
-    sourceIdentifiers.some((identifier) => deniedSources.has(identifier))).map(({ identifier }) => identifier));
+    sourceIdentifiers.length > 0 && sourceIdentifiers.every((identifier) => deniedSources.has(identifier)))
+    .map(({ identifier }) => identifier));
   if (!deniedNotes.size) return result;
   const isVisible = (finding: Discovery) => !finding.evidence.some(({ noteId }) => deniedNotes.has(noteId));
   return {

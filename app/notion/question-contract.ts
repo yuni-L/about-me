@@ -17,7 +17,8 @@ export type AskEvent =
   | { type: 'selected'; notes: AskSelectedNote[] }
   | { type: 'progress'; processed: number; total: number; note?: AskSelectedNote }
   | { type: 'format'; format: AnswerView['format'] }
-  | { type: 'answer'; answer: AnswerView; usage?: AnalysisUsage }
+  // scope: 서버가 이 답변에 실제로 쓴 분석·접근 범위 값. 화면은 이 값으로 기록의 범위를 저장한다.
+  | { type: 'answer'; answer: AnswerView; usage?: AnalysisUsage; scope?: string }
   | { type: 'error'; message: string; usage?: AnalysisUsage; connectionInvalidated?: boolean };
 
 // 답변이 참조하는 노트. 서버가 실제로 읽은 노트만 담고, 원문 링크는 읽은 노트의 주소만 쓴다.

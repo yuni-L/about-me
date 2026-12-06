@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { NotionAuthorization, NotionSession } from './session';
 import { readSourceMetadata, sourceFailureState } from './source';
-import type { Source } from './source';
+import type { NotionReturnPath, Source } from './source';
 
 const notionOrigin = 'https://mcp.notion.com';
 const endpoint = new URL('/mcp', notionOrigin);
@@ -66,8 +66,8 @@ function createNotionOAuthProvider({ session, authorization, onRedirect }: {
 }
 
 // 승인 요청마다 만료 시간이 있는 state를 만들고 SDK가 준비한 승인 화면 주소를 반환한다.
-export async function startAuthorization(session: NotionSession) {
-  const authorization: NotionAuthorization = { state: randomUUID(), expiresAt: Date.now() + authorizationLifetime };
+export async function startAuthorization(session: NotionSession, returnPath: NotionReturnPath = '/') {
+  const authorization: NotionAuthorization = { state: randomUUID(), expiresAt: Date.now() + authorizationLifetime, returnPath };
   session.authorization = authorization;
   let nextAddress: URL | undefined;
   try {

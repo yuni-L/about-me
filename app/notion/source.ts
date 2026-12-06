@@ -100,11 +100,15 @@ export type ConnectionSummary = {
   latestReading?: ReadingResult;
 };
 
+export type NotionReturnPath = '/' | '/sources';
+
 export type ConnectionAction =
   | { action: 'add'; address: string }
-  | { action: 'remove' | 'retry' | 'reauthorize'; identifier: string }
+  | { action: 'remove' | 'retry'; identifier: string }
+  | { action: 'reauthorize'; identifier: string; returnPath?: NotionReturnPath }
+  | { action: 'connect'; returnPath?: NotionReturnPath }
   | { action: 'cancel-reading'; identifier: string }
-  | { action: 'connect' | 'verify-pending' | 'start-reading' };
+  | { action: 'verify-pending' | 'start-reading' };
 
 export type ConnectionResponse = ConnectionSummary & {
   message?: string;

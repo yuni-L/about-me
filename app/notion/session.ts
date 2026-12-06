@@ -4,13 +4,13 @@ import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprot
 import { readingExclusion } from './reading-contract';
 import type { ReadingResult, ReadingStatus } from './reading-contract';
 import { loadConnections, preservePreviousReading, saveConnections, saveReading } from './session-storage';
-import type { ConnectionSummary, Source } from './source';
+import type { ConnectionSummary, NotionReturnPath, Source } from './source';
 
 export const notionSessionCookie = 'about-me-notion-browser';
 export const legacyNotionSessionCookie = 'about-me-notion-session';
 export const notionSessionSeconds = 8 * 60 * 60;
 
-export type NotionAuthorization = { state: string; expiresAt: number; verifier?: string };
+export type NotionAuthorization = { state: string; expiresAt: number; verifier?: string; returnPath?: NotionReturnPath };
 export type NotionSession = {
   identifier: string;
   callbackAddress: URL;

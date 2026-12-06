@@ -47,18 +47,18 @@ export async function POST(request: NextRequest) {
     return Response.json({ message: 'Notion 연결이 바뀌었어요. 페이지를 다시 열어 주세요.', connectionInvalidated: true },
       { status: 409, headers: privateHeaders });
   }
-  const result = summary.latestReading;
-  const { discoveryId } = input.data;
-  if (discoveryId !== undefined && (!session || !result || !discoveryScope({ result, session, discoveryId }))) {
-    return Response.json({ message: '현재 범위에서 이 발견의 근거를 찾지 못해 자유 질문으로 이동했어요.', discoveryUnavailable: true,
-      connectionInvalidated: !summary.questionStorage || undefined }, { status: 404, headers: privateHeaders });
-  }
   if (readiness !== 'ready') {
     return Response.json({ message: readinessMessages[readiness], connectionInvalidated: !summary.questionStorage || undefined },
       { status: 409, headers: privateHeaders });
   }
+  const result = summary.latestReading;
   if (!session || !result || !questionScope({ result, session }).size) {
     return rejectRequest(409, '지금 연결한 주소에서 물어볼 노트를 찾지 못했어요. 독서노트 관리에서 다시 분석해 주세요.');
+  }
+  const { discoveryId } = input.data;
+  if (discoveryId !== undefined && !discoveryScope({ result, session, discoveryId })) {
+    return Response.json({ message: '현재 범위에서 이 발견의 근거를 찾지 못해 자유 질문으로 이동했어요.', discoveryUnavailable: true },
+      { status: 404, headers: privateHeaders });
   }
   if (session.busy || (session.authorization && session.authorization.expiresAt > Date.now())) {
     return rejectRequest(409, '진행 중인 작업이 끝난 뒤 다시 시도해 주세요.');

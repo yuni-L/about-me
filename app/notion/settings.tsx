@@ -411,7 +411,7 @@ function DiscoveryContent({ result, discoveries, removedSources, actions }: {
       if (!note || seen.has(item.noteId)) return [];
       seen.add(item.noteId);
       // 지금도 등록된 다른 소스에 속한 노트는 그대로 유효하므로, 모든 출처가 삭제된 노트만 삭제 표시 대상으로 본다.
-      return [{ ...item, date: item.date ?? note.date ?? undefined, address: note.address,
+      return [{ ...item, date: item.date ?? (note.dateEvidence ? note.date ?? undefined : undefined), address: note.address,
         fromRemoved: note.sourceIdentifiers.length > 0 && note.sourceIdentifiers.every((source) => removed.has(source)) }];
     });
     const availability = discovery.discoveryId && actions?.[discovery.discoveryId];
@@ -473,7 +473,7 @@ function EvidenceList({ evidence, label, timeline = false }: {
     ? <a href={item.address} target="_blank" rel="noopener noreferrer">근거 {index + 1} 원문 열기</a>
     : <span>근거 {index + 1}</span>;
   if (timeline) {
-    return <Timeline label={label} items={evidence.map((item) => {
+    return <Timeline label={label} items={evidence.map((item, index) => {
       const date = item.date ? formatDate(item.date) : '날짜 미상';
       return {
         key: item.noteId,
@@ -482,7 +482,8 @@ function EvidenceList({ evidence, label, timeline = false }: {
         content: <>
           {item.quote && <q>{item.quote}</q>}
           {item.address.startsWith('https://')
-            && <a href={item.address} target="_blank" rel="noopener noreferrer">{date} 원문 열기</a>}
+            ? <a href={item.address} target="_blank" rel="noopener noreferrer">{date} 원문 열기</a>
+            : <span>근거 {index + 1}</span>}
         </>,
       };
     })} />;

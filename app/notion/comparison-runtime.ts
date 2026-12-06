@@ -15,7 +15,8 @@ function evidenceExcerpt({ finding, note }: { finding: Discovery; note: ReadingI
   const quote = storedQuote ? normalizeSpace(storedQuote) : '';
   if (!quote) return '확인한 인용이 없어요.';
   if (!normalizeSpace(note.body).includes(quote)) return '이전 인용을 지금 본문에서 찾지 못했어요.';
-  return quote.length > 180 ? quote.slice(0, 180) + '…' : quote;
+  const characters = Array.from(quote);
+  return characters.length > 180 ? characters.slice(0, 180).join('') + '…' : quote;
 }
 
 function comparisonAnswer({ finding, notes }: { finding: Discovery; notes: ReadingInputNote[] }): CompareResponse {

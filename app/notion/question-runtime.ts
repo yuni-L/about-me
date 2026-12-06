@@ -12,11 +12,10 @@ import { discoveryScope, questionScope } from './discovery-scope';
 export { questionScope };
 
 // 브라우저 저장값을 같은 분석·접근 범위에서만 복원한다. 원래 식별자는 화면에 보내지 않는다.
-export function questionStorageScope({ result, session, discoveryId }: { result: ReadingResult; session: NotionSession; discoveryId?: string }) {
-  const scope = discoveryId === undefined ? questionScope({ result, session }) : discoveryScope({ result, session, discoveryId })?.scope;
-  if (!scope?.size) return;
+export function questionStorageScope({ result, session }: { result: ReadingResult; session: NotionSession }) {
+  const scope = questionScope({ result, session });
+  if (!scope.size) return;
   const key = [session.identifier, session.credentialRevision, result.finishedAt, [...scope.keys()].sort()];
-  if (discoveryId !== undefined) key.push(discoveryId);
   return createHash('sha256').update(JSON.stringify(key)).digest('hex');
 }
 
@@ -30,11 +29,15 @@ function selectedNote({ identifier, date, title }: ReadNote) {
 }
 
 // 제목을 수집하기 전 분석도 사용할 수 있도록 검증된 발견 제목을 관련 노트의 검색 단서로 보탠다.
-function questionCandidates({ scope, findings }: { scope: Map<string, ReadNote>; findings: Discovery[] }): QuestionCandidate[] {
+function questionCandidates({ scope, findings, focusedFinding }: {
+  scope: Map<string, ReadNote>; findings: Discovery[]; focusedFinding?: Discovery;
+}): QuestionCandidate[] {
   const hints = new Map<string, Set<string>>();
-  for (const finding of findings) {
-    if (!finding.evidence.every(({ noteId }) => scope.has(noteId))) continue;
+  for (const finding of focusedFinding ? [focusedFinding] : findings) {
+    // 명시적으로 선택한 발견은 현재 범위에 남은 근거에만 제목을 보탠다.
+    if (!focusedFinding && !finding.evidence.every(({ noteId }) => scope.has(noteId))) continue;
     for (const { noteId } of finding.evidence) {
+      if (!scope.has(noteId)) continue;
       const titles = hints.get(noteId) ?? new Set<string>();
       titles.add(finding.title);
       hints.set(noteId, titles);
@@ -70,8 +73,9 @@ export async function runQuestion({ session, result, question, discoveryId, sign
         return;
       }
       // 이어 묻기는 해당 발견만 검색 단서로 사용한다. 후보에 없는 모델 응답은 아래에서 다시 버린다.
-      const findings = discovery ? [discovery.finding] : result.findings ?? (result.finding ? [result.finding] : []);
-      const selection = await generator.selectNotes({ question, candidates: questionCandidates({ scope, findings }), signal });
+      const findings = result.findings ?? (result.finding ? [result.finding] : []);
+      const candidates = questionCandidates({ scope, findings, focusedFinding: discovery?.finding });
+      const selection = await generator.selectNotes({ question, candidates, signal });
       usage = selection.usage;
       checkSession();
       const selected = [...new Set(selection.identifiers)].flatMap((identifier) => scope.get(identifier) ?? []).slice(0, maximumQuestionNotes);
@@ -97,7 +101,7 @@ export async function runQuestion({ session, result, question, discoveryId, sign
       }
       // 모델이 쓴 답변에서 검증을 통과하거나 강등된 형식만 화면에 확정해서 보낸다.
       emit({ type: 'format', format: answer.format });
-      emit({ type: 'answer', answer, usage, scope: questionStorageScope({ result, session, discoveryId }) });
+      emit({ type: 'answer', answer, usage, scope: questionStorageScope({ result, session }) });
     } catch (error) {
       if (signal.aborted) return;
       const modelError = error instanceof DiscoveryGenerationError ? error : undefined;

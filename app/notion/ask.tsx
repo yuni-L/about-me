@@ -42,7 +42,7 @@ type AskState =
 // 범위가 바뀌어도 기록은 지우지 않는다. 지우는 것은 연결 해제·다른 계정 재연결(연결 값이 바뀜)과 사용자의 삭제뿐이다.
 // 노트 본문, 진행 과정(고른 노트·읽기 진행), 오류 문구는 저장하지 않는다. 답변에 이미 표시된 요약·인용·출처 링크만 남는다.
 const maximumHistory = 10;
-type HistoryEntry = { id: string; savedAt: string; scope: string; question: string; answer: AnswerView };
+type HistoryEntry = { id: string; savedAt: string; scope: string; discoveryId?: string; question: string; answer: AnswerView };
 type PendingAsk = { question: string; discoveryId?: string; phase: 'running' | 'cancelled' | 'failed' };
 type QuestionRecord = { version: 3; savedAt: string; entries: HistoryEntry[]; pending?: PendingAsk };
 
@@ -77,7 +77,7 @@ const pendingPhases = new Set(['running', 'cancelled', 'failed']);
 function validRecord(value: unknown): value is QuestionRecord {
   if (!isRecord(value) || value.version !== 3 || !isDate(value.savedAt)) return false;
   const pending = value.pending;
-  return everyItem(value.entries, (entry) => isRecord(entry) && isText(entry.id) && isDate(entry.savedAt) && isText(entry.scope) && isQuestion(entry.question) && validAnswer(entry.answer))
+  return everyItem(value.entries, (entry) => isRecord(entry) && isText(entry.id) && isDate(entry.savedAt) && isText(entry.scope) && isOptionalText(entry.discoveryId) && isQuestion(entry.question) && validAnswer(entry.answer))
     && (pending === undefined || (isRecord(pending) && isQuestion(pending.question) && isOptionalText(pending.discoveryId) && pendingPhases.has(pending.phase as string)));
 }
 
@@ -144,14 +144,13 @@ function applyEvent(trace: AskTrace, askEvent: AskEvent): AskTrace {
 // 자유 질문 화면. 질문은 한 번의 POST 스트림으로 보내고, 주소·서버에는 남기지 않는다.
 // 답변이 완성되면 질문을 답변 위 제목으로 옮기고 입력칸을 비운다. 취소·실패 뒤에는 입력칸에 질문을 남겨 다시 시도하게 한다.
 // 완성된 답변은 질문 기록(최근 10건, 최신순)에 쌓이고, 최신 답변만 펼친다.
-export function AskScreen({ readiness: initialReadiness, storageScope: initialScope, storageIdentity, storageExpiresAt,
-  freeStorageScope, initialDiscovery, unavailableDiscovery, availableNoteKeys }: {
+export function AskScreen({ readiness: initialReadiness, storageScope, storageIdentity, storageExpiresAt,
+  initialDiscovery, unavailableDiscovery, availableNoteKeys }: {
   readiness: AskReadiness; storageScope?: string; storageIdentity?: string; storageExpiresAt?: number;
-  freeStorageScope?: string; initialDiscovery?: DiscoveryContext; unavailableDiscovery?: boolean; availableNoteKeys?: string[];
+  initialDiscovery?: DiscoveryContext; unavailableDiscovery?: boolean; availableNoteKeys?: string[];
 }) {
   const [discovery, setDiscovery] = useState(initialDiscovery);
   const [showDiscoveryNotice, setShowDiscoveryNotice] = useState(Boolean(unavailableDiscovery));
-  const storageScope = initialDiscovery && !discovery ? freeStorageScope : initialScope;
   // 없는 발견은 가리키던 주소만 교체한다. 자유 질문은 같은 화면에서 제출할 수 있다.
   useEffect(() => {
     if (unavailableDiscovery) window.history.replaceState(null, '', '/ask');
@@ -227,14 +226,14 @@ export function AskScreen({ readiness: initialReadiness, storageScope: initialSc
     const record = readRecord(storageIdentity);
     if (!record) return;
     setHistory(record.entries);
-    if (initialReadiness !== 'ready' || !initialScope) return;
+    if (initialReadiness !== 'ready' || !storageScope) return;
     const stored = record.pending;
     if (!stored || stored.discoveryId !== initialDiscovery?.discoveryId) return;
     setQuestion(stored.question);
     if (stored.phase === 'failed') setState({ phase: 'failed', message: '질문을 처리하지 못했어요. 다시 시도해 주세요.', trace: {} });
     else if (stored.phase === 'cancelled') setState({ phase: 'cancelled', trace: {} });
     else setState({ phase: 'interrupted' });
-  }, [initialReadiness, storageIdentity, initialScope, initialDiscovery?.discoveryId]);
+  }, [initialReadiness, storageIdentity, storageScope, initialDiscovery?.discoveryId]);
 
   // 화면을 떠나면(클라이언트 이동·브라우저 이탈·BFCache 보관) 진행 중인 질문을 끊는다. 늦게 온 응답은 이 화면에 반영하지 않는다.
   // BFCache로 보관됐다가 돌아오면 React 상태가 그대로 복원되므로, 끊은 질문은 '취소됨'으로 바꿔 진행 중으로 남지 않게 한다.
@@ -286,7 +285,7 @@ export function AskScreen({ readiness: initialReadiness, storageScope: initialSc
       setShowDiscoveryNotice(true);
       window.history.replaceState(null, '', '/ask');
       setState({ phase: 'failed', message: '작성한 질문은 자유 질문으로 다시 보낼 수 있어요.', trace: {} });
-      if (storageIdentity) updateRecord({ identity: storageIdentity, change: (record) => ({
+      if (storageIdentity && storageScope) updateRecord({ identity: storageIdentity, change: (record) => ({
         ...record, pending: { question: text, phase: 'failed' },
       }) });
     };
@@ -315,8 +314,11 @@ export function AskScreen({ readiness: initialReadiness, storageScope: initialSc
         if (!active()) return;
         if (askEvent.type === 'answer') {
           // 새 답변을 기록 맨 앞에 넣고 11번째부터는 지운다. 답을 기다리던 질문은 기록으로 옮겨졌으므로 비운다.
-          // 범위는 서버가 이 답변에 실제로 쓴 값으로 저장한다(화면을 연 뒤 범위가 바뀌었을 수 있다).
-          const entry: HistoryEntry = { id: newEntryId(), savedAt: new Date().toISOString(), scope: askEvent.scope ?? storageScope ?? '', question: text, answer: askEvent.answer };
+          // 서버가 확인한 분석 범위와 이어 물은 발견 ID를 별도로 보관한다.
+          const entry: HistoryEntry = {
+            id: newEntryId(), savedAt: new Date().toISOString(), scope: askEvent.scope ?? storageScope ?? '',
+            discoveryId: discovery?.discoveryId, question: text, answer: askEvent.answer,
+          };
           const add = (entries: HistoryEntry[]) => [entry, ...entries.filter((item) => item.id !== entry.id)].slice(0, maximumHistory);
           const saved = storageIdentity && storageScope
             ? updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, entries: add(record.entries), pending: undefined }) })

@@ -16,17 +16,16 @@ export default async function AskPage({ searchParams }: { searchParams: Promise<
   const readiness = askReadiness(context?.summary);
   const session = context?.session;
   const result = context?.summary.latestReading;
-  const discovery = typeof requested === 'string' ? discoveryContext(context?.summary, requested) : undefined;
   const canAsk = readiness === 'ready' && session && result;
-  const freeStorageScope = canAsk ? questionStorageScope({ session, result }) : undefined;
-  const storageScope = canAsk && discovery ? questionStorageScope({ session, result, discoveryId: discovery.discoveryId }) : freeStorageScope;
+  const discovery = canAsk && typeof requested === 'string' ? discoveryContext(context?.summary, requested) : undefined;
+  const storageScope = canAsk ? questionStorageScope({ session, result }) : undefined;
   const storage = context?.summary.questionStorage;
   // 지금 질문 범위에 있는 노트의 해시. 이전 범위의 기록이 지금 읽을 수 없는 노트를 담았는지 화면이 대조한다.
   // 원래 Notion ID는 보내지 않고, 분석 결과가 없으면 빈 목록이다.
   const availableNoteKeys = storage ? (session && result ? questionNoteKeys({ session, result, identity: storage.identity }) : []) : undefined;
-  const unavailableDiscovery = requested !== undefined && !discovery;
+  const unavailableDiscovery = Boolean(canAsk && requested !== undefined && !discovery);
   const screenKey = [storage?.identity, storageScope, readiness, discovery?.discoveryId, unavailableDiscovery].join(':');
-  return <AskScreen key={screenKey} readiness={readiness} storageScope={storageScope} freeStorageScope={freeStorageScope}
+  return <AskScreen key={screenKey} readiness={readiness} storageScope={storageScope}
     storageIdentity={storage?.identity} storageExpiresAt={storage?.expiresAt} initialDiscovery={discovery}
     unavailableDiscovery={unavailableDiscovery} availableNoteKeys={availableNoteKeys} />;
 }

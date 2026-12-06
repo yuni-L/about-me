@@ -386,14 +386,15 @@ function resultSummary({ result, scope }: { result: ReadingResult; scope?: Resul
 }
 
 // 반복 관심사(근거 노트 수)와 생각의 흐름(날짜가 확인된 감상)을 나눠 보여준다. 원문 링크는 실제로 읽은 노트 주소만 쓴다.
-// 결과 뒤에 삭제한 소스에서 온 근거 노트가 하나라도 있는 발견에는 그 사실을 표시한다.
+// 결과 뒤에 출처가 모두 삭제된 근거 노트가 하나라도 있는 발견에는 그 사실을 표시한다.
 function DiscoveryContent({ result, discoveries, removedSources }: { result: ReadingResult; discoveries: Discovery[]; removedSources: string[] }) {
   const notesById = new Map(result.notes.map((note) => [note.identifier, note]));
   const removed = new Set(removedSources);
   const withNotes = discoveries.map((discovery) => {
     const evidence = discovery.evidence.flatMap((item) => {
       const note = notesById.get(item.noteId);
-      return note ? [{ ...item, address: note.address, fromRemoved: note.sourceIdentifiers.some((source) => removed.has(source)) }] : [];
+      // 지금도 등록된 다른 소스에 속한 노트는 그대로 유효하므로, 모든 출처가 삭제된 노트만 삭제 표시 대상으로 본다.
+      return note ? [{ ...item, address: note.address, fromRemoved: note.sourceIdentifiers.length > 0 && note.sourceIdentifiers.every((source) => removed.has(source)) }] : [];
     });
     return { ...discovery, evidence, includesRemoved: evidence.some((item) => item.fromRemoved) };
   }).filter((discovery) => discovery.evidence.length > 0);

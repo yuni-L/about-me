@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { readingExclusion } from './reading-contract';
-import type { ReadingResult, ReadingStatus } from './reading-contract';
+import type { Discovery, ReadingResult, ReadingStatus } from './reading-contract';
 import { loadConnections, preservePreviousReading, saveConnections, saveReading } from './session-storage';
 import type { ConnectionSummary, NotionReturnPath, ReadingScope, Source } from './source';
 
@@ -110,17 +110,30 @@ function latestReadingScope({ result, sources }: { result: ReadingResult; source
   };
 }
 
+// 권한을 잃은 노트와 그 노트에 의존하는 발견만 응답에서 제외한다. 저장 결과는 그대로 둔다.
+function visibleReading({ result, deniedSources }: { result: ReadingResult; deniedSources: Set<string> }) {
+  if (!deniedSources.size) return result;
+  const deniedNotes = new Set(result.notes.filter(({ sourceIdentifiers }) =>
+    sourceIdentifiers.some((identifier) => deniedSources.has(identifier))).map(({ identifier }) => identifier));
+  if (!deniedNotes.size) return result;
+  const isVisible = (finding: Discovery) => !finding.evidence.some(({ noteId }) => deniedNotes.has(noteId));
+  return {
+    ...result,
+    notes: result.notes.filter(({ identifier }) => !deniedNotes.has(identifier)),
+    findings: result.findings?.filter(isVisible),
+    finding: result.finding && isVisible(result.finding) ? result.finding : undefined,
+  };
+}
+
 // 연결 상태와 행 표시에 필요한 정보만 브라우저 응답에 담는다.
 export function summarizeSession(session?: NotionSession): ConnectionSummary {
   const sources = session?.sources.map(({ identifier, address, title, state, kind, viewIdentifier }) => {
     const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier) };
     return { ...source, readingExclusion: readingExclusion(source) };
   }) ?? [];
-  // 주소를 지운 경우에는 과거 결과를 유지한다. 등록 상태인 출처에서 권한 거절이 확인되면 결과를 숨긴다.
-  const denied = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));
+  const deniedSources = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));
   const stored = session?.tokens ? session.latestReading : undefined;
-  const latestReading = stored && !stored.notes.some(({ sourceIdentifiers }) => sourceIdentifiers.some((identifier) => denied.has(identifier)))
-    ? stored : undefined;
+  const latestReading = stored ? visibleReading({ result: stored, deniedSources }) : undefined;
   return {
     connection: session?.tokens ? 'connected' : session?.reconnect ? 'expired' : 'disconnected',
     busy: session?.busy ?? false,
@@ -128,6 +141,6 @@ export function summarizeSession(session?: NotionSession): ConnectionSummary {
     sources,
     reading: session?.reading,
     latestReading,
-    latestScope: latestReading && session ? latestReadingScope({ result: latestReading, sources: session.sources }) : undefined,
+    latestScope: stored && session ? latestReadingScope({ result: stored, sources: session.sources }) : undefined,
   };
 }

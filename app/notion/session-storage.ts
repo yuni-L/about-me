@@ -140,7 +140,7 @@ export function preservePreviousReading({ session, activeIdentifiers }: {
   if (!exists) saveReading({ session, latest, activeIdentifiers });
 }
 
-// 디스크의 URL은 다시 정규화하고, 결과는 같은 연결의 현재 범위 안에서만 복원한다.
+// 디스크의 URL은 다시 정규화한다. 같은 연결의 이전 결과는 분석 당시의 출처를 기준으로 검증한다.
 export function loadConnections(): NotionSession[] {
   const parsed = storedConnections.safeParse(readState('connections.json'));
   if (!parsed.success) return [];
@@ -153,7 +153,7 @@ export function loadConnections(): NotionSession[] {
     });
     const result = results.get(entry.identifier);
     const matchingResult = result && result.credentialRevision === entry.credentialRevision && entry.tokens ? result.latest : undefined;
-    const sourceIdentifiers = new Set(sources.map(({ identifier }) => identifier));
+    const sourceIdentifiers = new Set(matchingResult?.sources.map(({ identifier }) => identifier));
     const validNotes = matchingResult?.notes.every((note) =>
       parseSource(note.address)?.pageIdentifier === note.identifier && note.sourceIdentifiers.length > 0
       && note.sourceIdentifiers.every((identifier) => sourceIdentifiers.has(identifier)));

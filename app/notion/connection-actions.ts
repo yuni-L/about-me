@@ -5,6 +5,7 @@ import { claudeDiscoveryGenerator } from './discovery-generator';
 import { createSession, runSessionWork } from './session';
 import type { NotionSession } from './session';
 import { maximumSources, parseSource } from './source';
+import type { NotionReturnPath } from './source';
 
 const sessionCapacityMessage = '연결 설정을 열지 못했어요. 잠시 뒤 다시 시도해 주세요.';
 
@@ -36,11 +37,12 @@ async function addConnectionSource({ address, existingSession, origin }: {
 }
 
 // 첫 연결과 재승인 조건을 구분한다. 재승인은 현재 세션에서 접근이 거절된 소스에만 허용한다.
-async function requestConnectionAuthorization({ action, sourceIdentifier, existingSession, origin }: {
+async function requestConnectionAuthorization({ action, sourceIdentifier, existingSession, origin, returnPath }: {
   action: 'connect' | 'reauthorize';
   sourceIdentifier: unknown;
   existingSession?: NotionSession;
   origin: string;
+  returnPath: NotionReturnPath;
 }) {
   if (action === 'connect' && existingSession?.tokens) {
     return { session: existingSession, status: 409, message: '이미 Notion에 연결되어 있어요.' };
@@ -55,7 +57,7 @@ async function requestConnectionAuthorization({ action, sourceIdentifier, existi
   if (!session) return { status: 503, message: sessionCapacityMessage };
   const writeCookie = !existingSession;
   try {
-    const authorizationAddress = await runSessionWork({ session, run: () => startAuthorization(session) });
+    const authorizationAddress = await runSessionWork({ session, run: () => startAuthorization(session, returnPath) });
     return { session, writeCookie, authorizationAddress: authorizationAddress.href };
   } catch {
     // 승인 URL을 받지 못해도 새 세션을 유지해 다음 요청에서 다시 사용할 수 있게 한다.
@@ -79,7 +81,9 @@ export async function executeConnectionAction({ input, existingSession, origin }
   const { action, address, identifier: sourceIdentifier } = input;
   if (action === 'add') return addConnectionSource({ address, existingSession, origin });
   if (action === 'connect' || action === 'reauthorize') {
-    return requestConnectionAuthorization({ action, sourceIdentifier, existingSession, origin });
+    // 승인 복귀 경로는 앱이 지원하는 화면만 허용한다.
+    const returnPath = input.returnPath === '/sources' ? '/sources' : '/';
+    return requestConnectionAuthorization({ action, sourceIdentifier, existingSession, origin, returnPath });
   }
 
   const session = existingSession;

@@ -91,6 +91,7 @@ export function readSourceMetadata({ result, source }: { result: unknown; source
 }
 
 export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier'> & { isViewLink: boolean; readingExclusion?: ReadingIssue };
+export type ReadingScope = { added: number; removed: number; removedSourceIdentifiers: string[]; analyzedSourceCount: number };
 export type ConnectionSummary = {
   connection: 'disconnected' | 'connected' | 'expired';
   sources: SourceSummary[];
@@ -98,13 +99,18 @@ export type ConnectionSummary = {
   analysisConfigured?: boolean;
   reading?: ReadingStatus;
   latestReading?: ReadingResult;
+  latestScope?: ReadingScope;
 };
+
+export type NotionReturnPath = '/' | '/sources';
 
 export type ConnectionAction =
   | { action: 'add'; address: string }
-  | { action: 'remove' | 'retry' | 'reauthorize'; identifier: string }
+  | { action: 'remove' | 'retry'; identifier: string }
+  | { action: 'reauthorize'; identifier: string; returnPath?: NotionReturnPath }
+  | { action: 'connect'; returnPath?: NotionReturnPath }
   | { action: 'cancel-reading'; identifier: string }
-  | { action: 'connect' | 'verify-pending' | 'start-reading' };
+  | { action: 'verify-pending' | 'start-reading' };
 
 export type ConnectionResponse = ConnectionSummary & {
   message?: string;

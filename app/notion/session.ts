@@ -2,15 +2,15 @@ import { randomUUID } from 'node:crypto';
 import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { readingExclusion } from './reading-contract';
-import type { ReadingResult, ReadingStatus } from './reading-contract';
+import type { Discovery, ReadingResult, ReadingStatus } from './reading-contract';
 import { loadConnections, preservePreviousReading, saveConnections, saveReading } from './session-storage';
-import type { ConnectionSummary, Source } from './source';
+import type { ConnectionSummary, NotionReturnPath, ReadingScope, Source } from './source';
 
 export const notionSessionCookie = 'about-me-notion-browser';
 export const legacyNotionSessionCookie = 'about-me-notion-session';
 export const notionSessionSeconds = 8 * 60 * 60;
 
-export type NotionAuthorization = { state: string; expiresAt: number; verifier?: string };
+export type NotionAuthorization = { state: string; expiresAt: number; verifier?: string; returnPath?: NotionReturnPath };
 export type NotionSession = {
   identifier: string;
   callbackAddress: URL;
@@ -97,23 +97,50 @@ export async function runSessionWork<Result>({ session, run }: { session: Notion
   }
 }
 
+// 마지막 분석의 주소 집합과 실제로 노트를 읽은 출처 수를 서로 구분한다.
+function latestReadingScope({ result, sources }: { result: ReadingResult; sources: Source[] }): ReadingScope {
+  const previous = new Set(result.sources.map(({ identifier }) => identifier));
+  const current = new Set(sources.map(({ identifier }) => identifier));
+  const removedSourceIdentifiers = [...previous].filter((identifier) => !current.has(identifier));
+  return {
+    added: [...current].filter((identifier) => !previous.has(identifier)).length,
+    removed: removedSourceIdentifiers.length,
+    removedSourceIdentifiers,
+    analyzedSourceCount: new Set(result.notes.flatMap(({ sourceIdentifiers }) => sourceIdentifiers)).size,
+  };
+}
+
+// 권한을 잃은 노트와 그 노트에 의존하는 발견만 응답에서 제외한다. 저장 결과는 그대로 둔다.
+function visibleReading({ result, deniedSources }: { result: ReadingResult; deniedSources: Set<string> }) {
+  if (!deniedSources.size) return result;
+  const deniedNotes = new Set(result.notes.filter(({ sourceIdentifiers }) =>
+    sourceIdentifiers.some((identifier) => deniedSources.has(identifier))).map(({ identifier }) => identifier));
+  if (!deniedNotes.size) return result;
+  const isVisible = (finding: Discovery) => !finding.evidence.some(({ noteId }) => deniedNotes.has(noteId));
+  return {
+    ...result,
+    notes: result.notes.filter(({ identifier }) => !deniedNotes.has(identifier)),
+    findings: result.findings?.filter(isVisible),
+    finding: result.finding && isVisible(result.finding) ? result.finding : undefined,
+  };
+}
+
 // 연결 상태와 행 표시에 필요한 정보만 브라우저 응답에 담는다.
 export function summarizeSession(session?: NotionSession): ConnectionSummary {
   const sources = session?.sources.map(({ identifier, address, title, state, kind, viewIdentifier }) => {
     const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier) };
     return { ...source, readingExclusion: readingExclusion(source) };
   }) ?? [];
-  const stored = session?.latestReading;
-  // 연결이나 목록 범위가 바뀐 경우 이전 결과를 현재 범위의 결과로 보여주지 않는다.
-  const lastMatches = stored && session?.tokens && stored.sources.length === sources.length
-    && stored.sources.every((entry) => sources.some((source) => source.identifier === entry.identifier
-      && (!entry.tabScopeUnverified || !source.readingExclusion)));
+  const deniedSources = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));
+  const stored = session?.tokens ? session.latestReading : undefined;
+  const latestReading = stored ? visibleReading({ result: stored, deniedSources }) : undefined;
   return {
     connection: session?.tokens ? 'connected' : session?.reconnect ? 'expired' : 'disconnected',
     busy: session?.busy ?? false,
     analysisConfigured: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
     sources,
     reading: session?.reading,
-    latestReading: lastMatches ? stored : undefined,
+    latestReading,
+    latestScope: stored && session ? latestReadingScope({ result: stored, sources: session.sources }) : undefined,
   };
 }

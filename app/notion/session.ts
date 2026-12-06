@@ -129,8 +129,9 @@ function visibleReading({ result, deniedSources }: { result: ReadingResult; deni
 
 // 연결 상태와 행 표시에 필요한 정보만 브라우저 응답에 담는다.
 export function summarizeSession(session?: NotionSession): ConnectionSummary {
-  const sources = session?.sources.map(({ identifier, address, title, state, kind, viewIdentifier }) => {
-    const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier) };
+  const sources = session?.sources.map(({ identifier, address, title, state, kind, viewIdentifier, defaultView }) => {
+    const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier),
+      readsDefaultView: !viewIdentifier && Boolean(defaultView), defaultViewName: viewIdentifier ? undefined : defaultView?.name };
     return { ...source, readingExclusion: readingExclusion(source) };
   }) ?? [];
   const deniedSources = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));

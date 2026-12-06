@@ -258,6 +258,10 @@ function sourceExclusion(source: SourceSummary): ReadingIssue | undefined {
 function SourceReadingNote({ source, exclusion, readSource }: { source: SourceSummary; exclusion?: ReadingIssue; readSource?: ReadingSource }) {
   const excluded = exclusion && exclusionCopy[exclusion];
   if (excluded) return <p className={styles.readingNote}>{excluded}</p>;
+  // 표 전체 주소는 첫 번째 보기(탭)로 읽는다는 것만 한 줄로 알린다.
+  if (!exclusion && source.readsDefaultView) {
+    return <p className={styles.readingNote}>{source.defaultViewName ? '표의 "' + source.defaultViewName + '" 탭 기준으로 읽어요.' : '표의 첫 번째 탭 기준으로 읽어요.'}</p>;
+  }
   if (exclusion || !source.isViewLink) return null;
   const scope = readSource
     ? tabCopy.afterReading(readSource.listed) + (readSource.tabScopeUnverified ? ' ' + tabCopy.scopeUnverified : '')

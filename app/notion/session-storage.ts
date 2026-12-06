@@ -12,6 +12,8 @@ const sessionIdentifier = z.uuid();
 const sourceSchema = z.object({
   identifier: sessionIdentifier, address: z.string(), state: z.enum(['pending', 'readable', 'unavailable', 'error']),
   title: z.string().max(160).optional(), kind: z.enum(['page', 'database', 'data-source', 'view']).optional(),
+  // 표 전체 주소에서 찾은 첫 번째 보기. 다시 시작해도 같은 보기로 읽도록 함께 보관한다.
+  defaultView: z.object({ identifier: z.string().regex(/^[a-f\d]{32}$/), name: z.string().max(160).optional() }).optional(),
 });
 const storedConnection = z.object({
   identifier: sessionIdentifier, callbackAddress: z.string().regex(/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/api\/notion\/callback$/),

@@ -11,7 +11,10 @@ export type Source = {
   state: 'pending' | 'readable' | 'unavailable' | 'error';
   title?: string;
   kind?: 'page' | 'database' | 'data-source' | 'view';
+  // 표 전체 주소일 때 접근 확인에서 찾은 첫 번째 보기(탭). 이 보기로 목록을 읽는다.
+  defaultView?: SourceView;
 };
+export type SourceView = { identifier: string; name?: string };
 
 const identifierPattern = /^(?:[a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
 const notionSourceKinds = new Map<string, NonNullable<Source['kind']>>([
@@ -72,7 +75,12 @@ export function readToolPayloads(result: unknown) {
 
 // 응답이 요청한 소스를 가리키는지 확인할 때, 유효한 Notion 주소를 응답의 ID보다 우선한다.
 export function readSourceMetadata({ result, source }: { result: unknown; source: Pick<Source, 'address' | 'pageIdentifier'> }) {
-  for (const document of readToolPayloads(result)) {
+  return sourceMetadataFromPayloads({ payloads: readToolPayloads(result), source });
+}
+
+// 이미 풀어 둔 응답 문서 목록에서 같은 규칙으로 제목·종류·첫 번째 보기를 읽는다(분석 시작 때 보기를 다시 찾을 때도 쓴다).
+export function sourceMetadataFromPayloads({ payloads, source }: { payloads: Record<string, unknown>[]; source: Pick<Source, 'address' | 'pageIdentifier'> }) {
+  for (const document of payloads) {
     const returnedSource = parseSource(document.url);
     const returnedIdentifier = typeof document.id === 'string' ? normalizedIdentifier(document.id) : undefined;
     const matchesSource = returnedSource
@@ -86,11 +94,53 @@ export function readSourceMetadata({ result, source }: { result: unknown; source
     return {
       title: typeof document.title === 'string' ? document.title.trim().slice(0, 160) : undefined,
       kind,
+      // 일반 페이지가 아닌 표 응답에서만 첫 번째 보기를 찾는다.
+      defaultView: kind === 'page' ? undefined : firstView(document),
     } as const;
   }
 }
 
-export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier'> & { isViewLink: boolean; readingExclusion?: ReadingIssue };
+const viewIdentifierPattern = /(?:view:\/\/|[?&]v=)([a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})/i;
+
+// 보기 하나의 식별자와 이름. 'view://ID'나 '?v=ID' 주소, 또는 id 값에서 식별자를 읽는다.
+function viewFromObject(value: unknown): SourceView | undefined {
+  const view = resultObject(value);
+  if (!view) return;
+  const address = typeof view.url === 'string' ? view.url.match(viewIdentifierPattern)?.[1] : undefined;
+  const identifier = normalizedIdentifier(address ?? (typeof view.id === 'string' ? view.id : ''));
+  if (!identifier) return;
+  return { identifier, name: typeof view.name === 'string' && view.name.trim() ? view.name.trim().slice(0, 160) : undefined };
+}
+
+// 표(데이터베이스) 조회 응답에서 첫 번째 보기를 찾는다. 구조화된 views 목록을 먼저 보고,
+// 없으면 본문 텍스트의 <view url="..."> 블록 순서대로 찾는다. 이름은 속성이나 블록 안 JSON의 name에서 읽는다.
+function firstView(document: Record<string, unknown>): SourceView | undefined {
+  const listed = Array.isArray(document.views) ? document.views : [];
+  for (const value of listed) {
+    const view = viewFromObject(value);
+    if (view) return view;
+  }
+  if (typeof document.text !== 'string') return;
+  for (const block of document.text.matchAll(/<view\b([^>]*)>([\s\S]*?)(?:<\/view>|(?=<view\b))/gi)) {
+    const [, attributes, inner] = block;
+    const identifier = normalizedIdentifier(attributes.match(viewIdentifierPattern)?.[1] ?? '');
+    if (!identifier) continue;
+    const name = attributes.match(/\bname="([^"]+)"/)?.[1] ?? inner.match(/"name"\s*:\s*"((?:[^"\\]|\\.)*)"/)?.[1];
+    return { identifier, name: name?.trim() ? name.trim().slice(0, 160) : undefined };
+  }
+}
+
+// 표 전체 주소를 첫 번째 보기 주소로 바꾼다. 목록 읽기는 기존 보기(view) 방식을 그대로 쓴다.
+export function sourceViewAddress(source: Pick<Source, 'address' | 'pageIdentifier' | 'viewIdentifier' | 'defaultView'>) {
+  if (source.viewIdentifier || !source.defaultView) return source.address;
+  const address = new URL('/' + source.pageIdentifier, 'https://www.notion.so');
+  address.searchParams.set('v', source.defaultView.identifier);
+  return address.href;
+}
+
+export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier' | 'defaultView'> & {
+  isViewLink: boolean; readsDefaultView?: boolean; defaultViewName?: string; readingExclusion?: ReadingIssue;
+};
 export type ReadingScope = { added: number; removed: number; removedSourceIdentifiers: string[]; analyzedSourceCount: number };
 export type ConnectionSummary = {
   connection: 'disconnected' | 'connected' | 'expired';

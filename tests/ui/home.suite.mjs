@@ -62,10 +62,19 @@ export async function runHomeSuite({ browser, report, server }) {
     {
       const summary = homeSummary();
       summary.sources.push({ ...summary.sources[0], identifier: 'denied', state: 'unavailable', title: undefined });
+      // 표 전체 주소: 첫 번째 탭을 찾은 표와 찾지 못한 표
+      summary.sources.push({ identifier: 'table', address: 'https://www.notion.so/' + 'e'.repeat(32), state: 'readable', isViewLink: false, kind: 'database',
+        title: '가상 표', readsDefaultView: true, defaultViewName: '독서 기록' });
+      summary.sources.push({ identifier: 'table-without-view', address: 'https://www.notion.so/' + 'f'.repeat(32), state: 'readable', isViewLink: false, kind: 'database',
+        title: '탭 없는 표', readingExclusion: 'tab-required' });
       const { context, page } = await openWithSummary({ browser, origin, view, path: '/sources', summary });
       const text = await page.evaluate(() => document.querySelector('main').innerText + document.querySelector('header').innerText);
       check("[/sources] 제목 '연결한 독서노트', 입력 라벨 '독서노트 주소', 화면에 '소스' 없음",
         (await page.locator('h1').textContent()) === '연결한 독서노트' && text.includes('독서노트 주소') && !text.includes('소스'), text.match(/.{0,12}소스.{0,12}/)?.[0]);
+      const tableRows = await page.evaluate(() => [...document.querySelectorAll('li')].map((item) => item.innerText));
+      check('[/sources 표 전체 주소] 첫 번째 탭을 찾으면 \'표의 "이름" 탭 기준으로 읽어요.\', 못 찾으면 기존 안내',
+        tableRows.some((row) => row.includes('가상 표') && row.includes('표의 "독서 기록" 탭 기준으로 읽어요.'))
+        && tableRows.some((row) => row.includes('탭 없는 표') && row.includes('표 전체 주소는 아직 분석할 수 없어요')), JSON.stringify(tableRows).slice(0, 300));
       await context.close();
     }
   }

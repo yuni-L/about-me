@@ -115,6 +115,7 @@ function resetSourceAccess(sources: Source[]) {
     source.state = 'pending';
     source.title = undefined;
     source.kind = undefined;
+    source.defaultView = undefined;
   }
 }
 
@@ -131,6 +132,8 @@ async function checkSourceAccess({ client, source }: { client: Client; source: S
     source.state = toolResult.isError ? sourceFailureState(toolResult) : details ? 'readable' : 'error';
     source.title = details?.title;
     source.kind = details?.kind;
+    // 표 전체 주소면 첫 번째 보기를 기억해 그 보기로 읽는다. 찾지 못하면 기존처럼 분석에서 빠진다.
+    source.defaultView = source.viewIdentifier ? undefined : details?.defaultView;
   } catch (error) {
     if (needsAuthorization(error)) throw error;
     source.state = sourceFailureState(error);

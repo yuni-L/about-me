@@ -4,7 +4,7 @@ import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprot
 import { readingExclusion } from './reading-contract';
 import type { ReadingResult, ReadingStatus } from './reading-contract';
 import { loadConnections, preservePreviousReading, saveConnections, saveReading } from './session-storage';
-import type { ConnectionSummary, NotionReturnPath, Source } from './source';
+import type { ConnectionSummary, NotionReturnPath, ReadingScope, Source } from './source';
 
 export const notionSessionCookie = 'about-me-notion-browser';
 export const legacyNotionSessionCookie = 'about-me-notion-session';
@@ -97,23 +97,37 @@ export async function runSessionWork<Result>({ session, run }: { session: Notion
   }
 }
 
+// 마지막 분석의 주소 집합과 실제로 노트를 읽은 출처 수를 서로 구분한다.
+function latestReadingScope({ result, sources }: { result: ReadingResult; sources: Source[] }): ReadingScope {
+  const previous = new Set(result.sources.map(({ identifier }) => identifier));
+  const current = new Set(sources.map(({ identifier }) => identifier));
+  const removedSourceIdentifiers = [...previous].filter((identifier) => !current.has(identifier));
+  return {
+    added: [...current].filter((identifier) => !previous.has(identifier)).length,
+    removed: removedSourceIdentifiers.length,
+    removedSourceIdentifiers,
+    analyzedSourceCount: new Set(result.notes.flatMap(({ sourceIdentifiers }) => sourceIdentifiers)).size,
+  };
+}
+
 // 연결 상태와 행 표시에 필요한 정보만 브라우저 응답에 담는다.
 export function summarizeSession(session?: NotionSession): ConnectionSummary {
   const sources = session?.sources.map(({ identifier, address, title, state, kind, viewIdentifier }) => {
     const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier) };
     return { ...source, readingExclusion: readingExclusion(source) };
   }) ?? [];
-  const stored = session?.latestReading;
-  // 연결이나 목록 범위가 바뀐 경우 이전 결과를 현재 범위의 결과로 보여주지 않는다.
-  const lastMatches = stored && session?.tokens && stored.sources.length === sources.length
-    && stored.sources.every((entry) => sources.some((source) => source.identifier === entry.identifier
-      && (!entry.tabScopeUnverified || !source.readingExclusion)));
+  // 주소를 지운 경우에는 과거 결과를 유지한다. 등록 상태인 출처에서 권한 거절이 확인되면 결과를 숨긴다.
+  const denied = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));
+  const stored = session?.tokens ? session.latestReading : undefined;
+  const latestReading = stored && !stored.notes.some(({ sourceIdentifiers }) => sourceIdentifiers.some((identifier) => denied.has(identifier)))
+    ? stored : undefined;
   return {
     connection: session?.tokens ? 'connected' : session?.reconnect ? 'expired' : 'disconnected',
     busy: session?.busy ?? false,
     analysisConfigured: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
     sources,
     reading: session?.reading,
-    latestReading: lastMatches ? stored : undefined,
+    latestReading,
+    latestScope: latestReading && session ? latestReadingScope({ result: latestReading, sources: session.sources }) : undefined,
   };
 }

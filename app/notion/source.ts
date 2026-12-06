@@ -91,6 +91,7 @@ export function readSourceMetadata({ result, source }: { result: unknown; source
 }
 
 export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier'> & { isViewLink: boolean; readingExclusion?: ReadingIssue };
+export type ReadingScope = { added: number; removed: number; removedSourceIdentifiers: string[]; analyzedSourceCount: number };
 export type ConnectionSummary = {
   connection: 'disconnected' | 'connected' | 'expired';
   sources: SourceSummary[];
@@ -98,6 +99,7 @@ export type ConnectionSummary = {
   analysisConfigured?: boolean;
   reading?: ReadingStatus;
   latestReading?: ReadingResult;
+  latestScope?: ReadingScope;
 };
 
 export type NotionReturnPath = '/' | '/sources';

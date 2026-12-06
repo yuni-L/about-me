@@ -36,6 +36,7 @@ const tabCopy = {
 };
 const readingOnlyTabs = '지금은 탭 주소만 분석할 수 있어요.';
 const analysisSetupRequired = '분석 설정이 필요해요';
+const removedSourceNote = '삭제한 소스의 노트가 포함돼 있어요';
 const readingInProgressOnHome = '분석이 진행 중이에요. 진행 상황과 취소는 발견 화면에서 볼 수 있어요.';
 
 const sourceStates = {
@@ -106,21 +107,18 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
   const returnTo = view === 'sources' ? { returnPath: '/sources' as const } : {};
   const sourceLabels = summary.sources.map((source, index) => ({ identifier: source.identifier, name: sourceNames[index] }));
 
-  // 홈: 결과가 있거나 첫 분석이 진행 중이면 요약 바 화면을 쓴다. 첫 분석이 실패·취소되면 소스 화면으로 돌아가 그곳에서 한 번만 알린다.
-  if (view === 'home' && (latest || isReading)) {
-    return <DiscoveryScreen result={latest} reading={reading} isReading={isReading} notice={notice} activity={activity}
+  // 홈('/')은 항상 발견 홈이다. 결과·진행·실패가 없으면 빈 상태와 연결 버튼을, 노트 종이는 '/sources'에서만 보여준다.
+  if (view === 'home') {
+    return <DiscoveryScreen result={latest} scope={summary.latestScope} reading={reading} isReading={isReading} notice={notice} activity={activity}
       startEnabled={startEnabled} startReason={startReason} analysisConfigured={summary.analysisConfigured} sourceNames={sourceLabels}
       onStart={startReading} onCancel={cancelReading} />;
   }
 
-  // 홈에서 첫 분석이 실패·취소되면 소스 화면을 남기고, 결과 메시지는 요약 바 자리에 한 줄로만 보여준다.
-  const homeEnded = view === 'home' ? endedReadingMessage(reading) : '';
   return <div className={styles.settingsHome}>
     <header className={styles.header}>
       <Link className={styles.wordmark} href="/">about-me</Link>
-      {view === 'sources' && <Link className={styles.backLink} href="/">← 발견으로</Link>}
+      <Link className={styles.backLink} href="/">← 발견으로</Link>
     </header>
-    {homeEnded && <div className={styles.statusStrip}><p className={styles.summaryAlert} role="alert">{homeEnded}</p></div>}
     <main className={styles.layout}>
       <div className={styles.introduction}>
         <h1>독서노트가 모인 곳을 알려 주세요</h1>
@@ -188,7 +186,7 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
             {connectionExpired ? 'Notion 다시 연결' : hasSources ? 'Notion 연결하고 확인' : 'Notion 연결'}
           </button>
         </div>}
-        {connected && hasSources && <ReadingPanel view={view} reading={reading} hasResult={Boolean(latest)} isReading={isReading}
+        {connected && hasSources && <ReadingPanel reading={reading} hasResult={Boolean(latest)} scopeChanged={scopeChanged(summary.latestScope)} isReading={isReading}
           startEnabled={startEnabled} startReason={startReason} onStart={startReading} />}
       </section>
     </main>
@@ -279,26 +277,37 @@ function endedReadingMessage(reading?: ReadingStatus) {
   return (reading.message || '분석을 끝내지 못했어요. 다시 시도해 주세요.') + (reading.read ? ' 이번에 읽은 기록 ' + reading.read + '건.' : '');
 }
 
+type ResultScope = NonNullable<ConnectionSummary['latestScope']>;
+
+// 마지막 결과를 만든 소스와 지금 등록된 소스가 다른지(추가·삭제). 새 분석이 성공할 때까지 이전 결과를 그대로 보여준다.
+function scopeChanged(scope?: ResultScope) {
+  return Boolean(scope && (scope.added > 0 || scope.removed > 0));
+}
+
+function startLabel({ hasResult, scopeChanged: changed }: { hasResult: boolean; scopeChanged: boolean }) {
+  if (changed) return '새 범위로 분석하기';
+  return hasResult ? '다시 분석' : '독서노트 분석하기';
+}
+
 // 소스 화면의 분석 시작 행동. 진행·취소와 결과 요약은 홈 요약 바에서만 보여주고, 여기서는 진행 중이면 시작만 잠근다.
-// 홈의 첫 실패·취소 메시지는 상단 한 줄에서 보여주므로 여기서는 소스 관리('/sources')일 때만 표시한다.
-function ReadingPanel({ view, reading, hasResult, isReading, startEnabled, startReason, onStart }: {
-  view: 'home' | 'sources'; reading?: ReadingStatus; hasResult: boolean; isReading: boolean; startEnabled: boolean; startReason: string;
+function ReadingPanel({ reading, hasResult, scopeChanged: changed, isReading, startEnabled, startReason, onStart }: {
+  reading?: ReadingStatus; hasResult: boolean; scopeChanged: boolean; isReading: boolean; startEnabled: boolean; startReason: string;
   onStart: () => void;
 }) {
-  const ended = view === 'sources' ? endedReadingMessage(reading) : '';
+  const ended = endedReadingMessage(reading);
   return <>
     {ended && <p className={styles.notice} role="alert">{ended}</p>}
     <div className={styles.connectionAction} data-primary="true">
       <p className={styles.description}>{isReading ? readingInProgressOnHome : startReason}</p>
       <button className={styles.primary} type="button" disabled={isReading || !startEnabled} onClick={onStart}>
-        {hasResult ? '다시 분석' : '독서노트 분석하기'}
+        {startLabel({ hasResult, scopeChanged: changed })}
       </button>
     </div>
   </>;
 }
 
-function ReadingButton({ reading, isReading, startEnabled, hasResult, onStart, onCancel, small = false }: {
-  reading?: ReadingStatus; isReading: boolean; startEnabled: boolean; hasResult: boolean; small?: boolean;
+function ReadingButton({ reading, isReading, startEnabled, hasResult, scopeChanged: changed = false, onStart, onCancel, small = false }: {
+  reading?: ReadingStatus; isReading: boolean; startEnabled: boolean; hasResult: boolean; scopeChanged?: boolean; small?: boolean;
   onStart: () => void; onCancel: (identifier: string) => void;
 }) {
   if (isReading && reading) {
@@ -307,7 +316,7 @@ function ReadingButton({ reading, isReading, startEnabled, hasResult, onStart, o
     </button>;
   }
   return <button className={styles.primary + (small ? ' ' + styles.barButton : '')} type="button" disabled={!startEnabled} onClick={onStart}>
-    {hasResult ? '다시 분석' : '독서노트 분석하기'}
+    {startLabel({ hasResult, scopeChanged: changed })}
   </button>;
 }
 
@@ -319,8 +328,8 @@ function discoveriesOf(result: ReadingResult): Discovery[] {
 
 // 분석 결과가 있을 때의 홈. 요약 바(분석 범위·시각과 다시 분석·소스 관리), 범위 안내 한 번, 발견 목록 순서로 보여준다.
 // 분석 진행·실패·취소는 요약 바 자리에서 한 줄로 알리고, 새 결과로 바뀌기 전까지 마지막 발견을 유지한다.
-function DiscoveryScreen({ result, reading, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel }: {
-  result?: ReadingResult; reading?: ReadingStatus; isReading: boolean; notice: string; activity: string;
+function DiscoveryScreen({ result, scope, reading, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel }: {
+  result?: ReadingResult; scope?: ResultScope; reading?: ReadingStatus; isReading: boolean; notice: string; activity: string;
   startEnabled: boolean; startReason: string; analysisConfigured?: boolean; sourceNames: Array<{ identifier: string; name: string }>;
   onStart: () => void; onCancel: (identifier: string) => void;
 }) {
@@ -333,22 +342,25 @@ function DiscoveryScreen({ result, reading, isReading, notice, activity, startEn
   const partial = Boolean(result && (result.partial || reasons.length > 0));
   const tabScopeUnverified = Boolean(result?.sources.some((source) => source.tabScopeUnverified));
   const discoveries = result ? discoveriesOf(result) : [];
+  // 결과가 없을 때는 진행 중이거나 첫 실패·취소 메시지가 있을 때만 요약 바 자리를 쓴다.
+  const showBar = Boolean(result || isReading || alert);
   return <div className={styles.settingsHome}>
     <header className={styles.header}><Link className={styles.wordmark} href="/">about-me</Link></header>
     <main className={styles.discoveryHome} aria-labelledby="discovery-heading">
       <h1 id="discovery-heading" className={styles.discoveryTitle}>독서노트에서 찾은 발견</h1>
-      <div className={styles.summaryBar}>
+      {showBar && <div className={styles.summaryBar}>
         <div className={styles.summaryText}>
           {alert ? <p className={styles.summaryAlert} role="alert">{alert}</p>
-            : <p>{status || (result ? '노트 ' + result.notes.length + '건으로 분석 · ' + formatMonthDay(result.finishedAt) : '')}</p>}
+            : <p>{status || (result ? resultSummary({ result, scope }) : '')}</p>}
           {!isReading && !alert && !startEnabled && startReason && <p className={styles.summaryReason}>{startReason}</p>}
         </div>
         <div className={styles.summaryActions}>
-          <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={Boolean(result)} small onStart={onStart} onCancel={onCancel} />
-          <Link className={styles.barLink} href="/sources">소스 관리</Link>
+          {(result || isReading) && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={Boolean(result)}
+            scopeChanged={scopeChanged(scope)} small onStart={onStart} onCancel={onCancel} />}
+          {(result || isReading) && <Link className={styles.barLink} href="/sources">소스 관리</Link>}
         </div>
         <p className={styles.screenReaderOnly} role="status">{alert ? '' : status}</p>
-      </div>
+      </div>}
       {!partial && tabScopeUnverified && <p className={styles.scopeLine}>{tabCopy.scopeUnverified}</p>}
       {partial && <details className={styles.scopeNotice}>
         <summary>일부 노트는 읽지 못했어요 <span className={styles.scopeMore}>자세히</span></summary>
@@ -357,22 +369,34 @@ function DiscoveryScreen({ result, reading, isReading, notice, activity, startEn
           {tabScopeUnverified && <li>{tabCopy.scopeUnverified}</li>}
         </ul>
       </details>}
-      {result && (discoveries.length ? <DiscoveryContent result={result} discoveries={discoveries} />
+      {result && (discoveries.length ? <DiscoveryContent result={result} discoveries={discoveries} removedSources={scope?.removedSourceIdentifiers ?? []} />
         : analysisConfigured !== false && <p className={styles.discoveryEmpty}>근거가 충분한 발견을 찾지 못했어요.</p>)}
+      {!result && !isReading && <div className={styles.emptyHome}>
+        <p>아직 발견이 없어요. 독서노트를 연결하면 관심사와 생각의 흐름을 찾아 드려요.</p>
+        <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">독서노트 연결하기</Link>
+      </div>}
     </main>
   </div>;
 }
 
+// 요약 바의 기본 문구. 결과 뒤에 새 주소가 추가됐으면 아직 분석하지 않은 범위가 있음을 먼저 알린다.
+function resultSummary({ result, scope }: { result: ReadingResult; scope?: ResultScope }) {
+  if (scope && scope.added > 0) return '새 주소 ' + scope.added + '개는 아직 분석 전이에요 · 소스 ' + scope.analyzedSourceCount + '개로 분석한 결과예요';
+  return '노트 ' + result.notes.length + '건으로 분석 · ' + formatMonthDay(result.finishedAt);
+}
+
 // 반복 관심사(근거 노트 수)와 생각의 흐름(날짜가 확인된 감상)을 나눠 보여준다. 원문 링크는 실제로 읽은 노트 주소만 쓴다.
-function DiscoveryContent({ result, discoveries }: { result: ReadingResult; discoveries: Discovery[] }) {
+// 결과 뒤에 삭제한 소스에서 온 근거 노트가 하나라도 있는 발견에는 그 사실을 표시한다.
+function DiscoveryContent({ result, discoveries, removedSources }: { result: ReadingResult; discoveries: Discovery[]; removedSources: string[] }) {
   const notesById = new Map(result.notes.map((note) => [note.identifier, note]));
-  const withNotes = discoveries.map((discovery) => ({
-    ...discovery,
-    evidence: discovery.evidence.flatMap((item) => {
+  const removed = new Set(removedSources);
+  const withNotes = discoveries.map((discovery) => {
+    const evidence = discovery.evidence.flatMap((item) => {
       const note = notesById.get(item.noteId);
-      return note ? [{ ...item, address: note.address }] : [];
-    }),
-  })).filter((discovery) => discovery.evidence.length > 0);
+      return note ? [{ ...item, address: note.address, fromRemoved: note.sourceIdentifiers.some((source) => removed.has(source)) }] : [];
+    });
+    return { ...discovery, evidence, includesRemoved: evidence.some((item) => item.fromRemoved) };
+  }).filter((discovery) => discovery.evidence.length > 0);
   const interests = withNotes.filter((discovery) => discovery.kind === 'interest');
   const shifts = withNotes.filter((discovery) => discovery.kind === 'shift');
   if (!interests.length && !shifts.length) return <p className={styles.discoveryEmpty}>근거가 충분한 발견을 찾지 못했어요.</p>;
@@ -389,6 +413,7 @@ function DiscoveryContent({ result, discoveries }: { result: ReadingResult; disc
                 <span className={styles.interestBar} aria-hidden="true">
                   <span style={{ width: (discovery.evidence.length / largest) * 100 + '%' }} />
                 </span>
+                {discovery.includesRemoved && <span className={styles.removedNote}>{removedSourceNote}</span>}
               </summary>
               <p className={styles.findingSummary}>{discovery.summary}</p>
               <EvidenceList evidence={discovery.evidence} label={discovery.title + ' 근거 기록'} />
@@ -400,6 +425,7 @@ function DiscoveryContent({ result, discoveries }: { result: ReadingResult; disc
         <h2 id="shift-heading">생각의 흐름</h2>
         {shifts.map((discovery, index) => <article key={index + ':' + discovery.title} className={styles.shift}>
           <h3>{discovery.title}</h3>
+          {discovery.includesRemoved && <p className={styles.removedNote}>{removedSourceNote}</p>}
           <p className={styles.findingSummary}>{discovery.summary}</p>
           <EvidenceList evidence={discovery.evidence} label={discovery.title + ' 시점별 기록'} timeline />
         </article>)}

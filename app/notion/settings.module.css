@@ -452,10 +452,10 @@
 .scopeNotice ul { display: grid; gap: .2rem; margin: 0; padding-left: 1.1rem; color: var(--sub); font-size: .875rem; }
 .discoveryEmpty { margin: 0; color: var(--sub); }
 .scopeLine { margin: 0; color: var(--sub); font-size: .875rem; }
-.statusStrip { width: 100%; max-width: 1120px; margin-inline: auto; padding: 14px 48px; border-bottom: 1px solid var(--line); }
-.statusStrip p { margin: 0; }
-@media (min-width: 761px) and (max-width: 980px) { .statusStrip { padding-inline: 32px; } }
-@media (max-width: 760px) { .statusStrip { padding-inline: 20px; } }
+.removedNote { grid-column: 1 / -1; margin: 0; color: var(--warm); font-size: .8125rem; font-weight: 700; }
+.emptyHome { display: grid; justify-items: start; gap: 18px; padding-block: 24px; }
+.emptyHome p { margin: 0; max-width: 34em; color: var(--sub); font-size: 1.05rem; line-height: 1.75; }
+.primaryLink { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
 @media (max-width: 760px) {
   .summaryActions { width: 100%; }
   .summaryActions > * { flex: 1; }

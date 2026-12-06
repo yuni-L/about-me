@@ -31,7 +31,7 @@ type AskTrace = { stage?: AskStage; selected?: AskSelectedNote[]; processed?: nu
 type AskState =
   | { phase: 'idle' }
   | { phase: 'running'; trace: AskTrace }
-  | { phase: 'answered'; answer: AnswerView; trace: AskTrace }
+  | { phase: 'answered'; asked: string; answer: AnswerView; trace: AskTrace }
   | { phase: 'cancelled'; trace: AskTrace }
   | { phase: 'failed'; message: string; trace: AskTrace }
   | { phase: 'interrupted' };
@@ -104,7 +104,7 @@ function applyEvent(trace: AskTrace, askEvent: AskEvent): AskTrace {
 }
 
 // 자유 질문 화면. 질문은 한 번의 POST 스트림으로 보내고, 주소·서버에는 남기지 않는다.
-// 취소·실패 뒤에도 입력한 질문을 그대로 두어 다시 시도할 수 있게 한다.
+// 답변이 완성되면 질문을 답변 위 제목으로 옮기고 입력칸을 비운다. 취소·실패 뒤에는 입력칸에 질문을 남겨 다시 시도하게 한다.
 export function AskScreen({ readiness: initialReadiness, storageScope, storageIdentity, storageExpiresAt }: {
   readiness: AskReadiness; storageScope?: string; storageIdentity?: string; storageExpiresAt?: number;
 }) {
@@ -152,9 +152,12 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
     if (!storageIdentity || initialReadiness !== 'ready' || !storageScope) return;
     const stored = readAsk(storageIdentity);
     if (!stored || stored.scope !== storageScope) return;
+    if (stored.phase === 'answered') {
+      setState({ phase: 'answered', asked: stored.question, answer: stored.answer, trace: {} });
+      return;
+    }
     setQuestion(stored.question);
-    if (stored.phase === 'answered') setState({ phase: 'answered', answer: stored.answer, trace: {} });
-    else if (stored.phase === 'failed') setState({ phase: 'failed', message: '질문을 처리하지 못했어요. 다시 시도해 주세요.', trace: {} });
+    if (stored.phase === 'failed') setState({ phase: 'failed', message: '질문을 처리하지 못했어요. 다시 시도해 주세요.', trace: {} });
     else if (stored.phase === 'cancelled') setState({ phase: 'cancelled', trace: {} });
     else setState({ phase: 'interrupted' });
   }, [initialReadiness, storageIdentity, storageScope]);
@@ -221,7 +224,8 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
       const finished = await readEvents({ body: response.body, signal: current.signal, onEvent: (askEvent) => {
         if (!active()) return;
         if (askEvent.type === 'answer') {
-          setState({ phase: 'answered', answer: askEvent.answer, trace });
+          setState({ phase: 'answered', asked: text, answer: askEvent.answer, trace });
+          setQuestion('');
           remember({ phase: 'answered', answer: askEvent.answer });
         } else if (askEvent.type === 'error') {
           if (askEvent.connectionInvalidated) disconnect(askEvent.message);
@@ -300,7 +304,7 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
           <summary>어떻게 찾았나요</summary>
           <AskProgress trace={state.trace} finished />
         </details>}
-        <AnswerPanel answer={state.answer} />
+        <AnswerPanel question={state.asked} answer={state.answer} />
       </>}
     </main>
   </div>;
@@ -383,11 +387,11 @@ async function readEvents({ body, signal, onEvent }: { body: ReadableStream<Uint
   return finished;
 }
 
-// 선택된 형식을 작게 알리고, 등록된 컴포넌트 3개 중 하나로만 그린다.
-function AnswerPanel({ answer }: { answer: AnswerView }) {
+// 사용자가 쓴 질문을 제목으로 두고, 선택된 형식을 작게 알린 뒤 등록된 컴포넌트 3개 중 하나로만 그린다.
+function AnswerPanel({ question, answer }: { question: string; answer: AnswerView }) {
   const notes = new Map(answer.notes.map((note) => [note.id, note]));
   return <section className={styles.answer} aria-labelledby="answer-heading">
-    <h2 id="answer-heading" className={styles.screenReaderOnly}>답변</h2>
+    <h2 id="answer-heading" className={styles.answerQuestion}>{question}</h2>
     <p className={styles.answerFormat}>{formatLabels[answer.format]}{answer.insufficient && <span className={styles.answerInsufficient}>근거 부족</span>}</p>
     {answer.format === 'text' && <TextAnswer answer={answer} notes={notes} />}
     {answer.format === 'comparison' && <ComparisonAnswer answer={answer} notes={notes} />}

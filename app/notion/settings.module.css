@@ -519,6 +519,8 @@
 .askStages li[data-status='done'] { color: var(--accent); }
 .askStages li[data-status='current'] { color: var(--ink); font-weight: 700; }
 .answer { display: grid; gap: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+/* 사용자가 쓴 질문을 답변 제목으로 둔다. 긴 질문·줄바꿈도 그대로 보이게 한다. */
+.answerQuestion { margin: 0; font-size: 1.125rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .answerFormat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--sub); font-size: .8125rem; }
 .answerInsufficient { padding: 2px 8px; border: 1px solid var(--warm); border-radius: 999px; color: var(--warm); font-weight: 700; }
 .answerTableWrap { overflow-x: auto; }

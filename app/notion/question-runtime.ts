@@ -7,17 +7,9 @@ import type { AnalysisUsage, ReadNote, ReadingResult } from './reading-contract'
 import { readQuestionNotes } from './reading-runtime';
 import { persistConnections, runSessionWork } from './session';
 import type { NotionSession } from './session';
-import { parseSource } from './source';
+import { questionScope } from './discovery-scope';
 
-// 최근 성공 결과 중 현재도 접근 확인된 소스에 속하고 페이지 ID가 일치하는 노트만 후보가 된다.
-export function questionScope({ result, session }: { result: ReadingResult; session: NotionSession }) {
-  const readable = new Set(session.sources.filter(({ state }) => state === 'readable').map(({ identifier }) => identifier));
-  return new Map(result.notes.filter(({ address, identifier, sourceIdentifiers }) => {
-    const page = parseSource(address);
-    return page?.pageIdentifier === identifier && !page.viewIdentifier
-      && sourceIdentifiers.some((sourceIdentifier) => readable.has(sourceIdentifier));
-  }).map((note) => [note.identifier, note]));
-}
+export { questionScope };
 
 // 브라우저 저장값을 같은 분석·접근 범위에서만 복원한다. 원래 식별자는 화면에 보내지 않는다.
 export function questionStorageScope({ result, session }: { result: ReadingResult; session: NotionSession }) {

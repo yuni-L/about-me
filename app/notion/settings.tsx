@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { ReadingIssue, ReadingResult, ReadingSource, ReadingStatus } from './reading-contract';
+import type { Discovery, DiscoveryEvidence, ReadingIssue, ReadingResult, ReadingSource, ReadingStatus } from './reading-contract';
 import { readingActive, readingExclusion } from './reading-contract';
 import type { ConnectionAction, ConnectionSummary, SourceSummary } from './source';
 import { maximumSources } from './source';
@@ -16,8 +16,8 @@ type SourceAction = Extract<ConnectionAction, { identifier: string }>;
 // 일반 페이지 문구는 PM 지정 문구 그대로, 원본 데이터베이스 문구는 탭 주소만 읽는 이유를 밝힌다.
 // 접근 미확인은 행의 상태 표시가 이미 설명하므로 따로 두지 않는다.
 const exclusionCopy: Partial<Record<ReadingIssue, string>> = {
-  'page-list-unverified': '일반 페이지는 안에 든 노트를 빠짐없이 읽었는지 확인할 수 없어 분석에서 빠져요. 데이터베이스나 탭 주소를 넣어 주세요.',
-  'tab-required': '지금은 데이터베이스의 탭 주소만 빠짐없이 읽을 수 있어 분석에서 빠져요. 읽을 탭을 연 뒤 그 주소를 넣어 주세요.',
+  'page-list-unverified': '이 페이지는 아직 분석할 수 없어요. 노트가 모인 표(데이터베이스) 주소를 넣어 주세요.',
+  'tab-required': '표 전체 주소는 아직 분석할 수 없어요. 표 위쪽 탭을 하나 연 뒤 그 주소를 넣어 주세요.',
 };
 // 결과 범위 안내에서 소스 이름 뒤에 붙는 짧은 사유.
 const resultIssueCopy: Partial<Record<ReadingIssue, string>> = {
@@ -32,8 +32,6 @@ const tabCopy = {
   beforeReading: '탭 주소예요. 이 탭에 보이는 노트만 읽어요.',
   afterReading: (count: number) => '이 탭에 보이는 노트 ' + count + '개를 읽어요.',
   scopeUnverified: '탭 필터가 적용됐는지 확인하지 못했어요.',
-  // 전체 데이터베이스 읽기는 후속 범위다. 지금 지원하는 것처럼 읽히지 않게 예정으로만 알린다.
-  laterScope: '데이터베이스 전체 읽기는 다음 단계에서 지원할 예정이에요.',
 };
 const readingOnlyTabs = '지금은 탭 주소만 분석할 수 있어요.';
 const analysisSetupRequired = '분석 설정이 필요해요';
@@ -46,8 +44,8 @@ const sourceStates = {
 };
 
 // 계정 연결 여부와 각 주소의 접근 확인 결과를 별도로 보여준다.
-export function NotionSettings() {
-  const { summary, activity, notice, submitConnectionAction } = useNotionConnection();
+export function NotionSettings({ initialSummary }: { initialSummary?: ConnectionSummary } = {}) {
+  const { summary, activity, notice, submitConnectionAction } = useNotionConnection(initialSummary);
   const [draft, setDraft] = useState('');
   const input = useRef<HTMLInputElement>(null);
 
@@ -82,6 +80,8 @@ export function NotionSettings() {
 
   return <div className={styles.settingsHome}>
     <header className={styles.header}><Link className={styles.wordmark} href="/">about-me</Link></header>
+    {/* 다시 분석하는 동안에도 새 결과로 교체되기 전까지 마지막 성공 결과를 유지한다. */}
+    {summary.latestReading && <DiscoveryHome result={summary.latestReading} />}
     <main className={styles.layout}>
       <div className={styles.introduction}>
         <h1>독서노트가 모인 곳을 알려 주세요</h1>
@@ -179,6 +179,7 @@ function SourceRow({ source, name, duplicatePosition, busy, canRecover, exclusio
   exclusion?: ReadingIssue; readSource?: ReadingSource; onAction: (action: SourceAction) => void;
 }) {
   const isFailure = source.state === 'unavailable' || source.state === 'error';
+  const pageExcluded = source.state === 'readable' && exclusion === 'page-list-unverified';
   // 저장된 보기는 원본과 페이지 ID가 같으므로 보기 ID의 끝자리를 표시해 구분한다.
   const viewIdentifier = source.isViewLink ? new URLSearchParams(source.address.split('?')[1]).get('v') : null;
   const displayAddress = source.isViewLink
@@ -194,9 +195,10 @@ function SourceRow({ source, name, duplicatePosition, busy, canRecover, exclusio
         <span className={styles.screenReaderOnly}>{source.isViewLink && '탭 · '}{source.address}</span>
       </p>
     </div>
-    <span className={styles.sourceStatus} data-source-state={source.state}>
-      <StatusMark tone={source.state === 'readable' ? 'success' : isFailure ? 'warning' : 'pending'} />
-      <span>{sourceStates[source.state]}</span>
+    {/* 일반 페이지는 접근돼도 분석에 쓰지 않으므로 성공·경고가 아닌 중립 상태로 보여준다. */}
+    <span className={styles.sourceStatus} data-source-state={pageExcluded ? 'excluded' : source.state}>
+      <StatusMark tone={pageExcluded ? 'off' : source.state === 'readable' ? 'success' : isFailure ? 'warning' : 'pending'} />
+      <span>{pageExcluded ? '분석 제외' : sourceStates[source.state]}</span>
     </span>
     {source.state === 'unavailable' && <p className={styles.reason}>현재 승인한 워크스페이스에서 열 수 없어요. Notion에서 주소와 접근 권한을 확인해 주세요.</p>}
     {source.state === 'error' && <p className={styles.reason}>Notion 응답에서 접근 여부를 확인하지 못했어요. 다시 확인해 주세요.</p>}
@@ -223,7 +225,7 @@ function SourceReadingNote({ source, exclusion, readSource }: { source: SourceSu
   const scope = readSource
     ? tabCopy.afterReading(readSource.listed) + (readSource.tabScopeUnverified ? ' ' + tabCopy.scopeUnverified : '')
     : tabCopy.beforeReading;
-  return <p className={styles.readingNote}>{scope} <span className={styles.laterScope}>{tabCopy.laterScope}</span></p>;
+  return <p className={styles.readingNote}>{scope}</p>;
 }
 
 // 분석의 주 행동. 진행 중에는 실제 단계와 취소를, 끝난 뒤에는 읽은 범위와 다시 분석을 보여준다.
@@ -261,8 +263,7 @@ function ReadingPanel({ reading, latest, isReading, canStart, excludedCount, sou
       {partialReasons.map((reason) => <p key={reason} className={styles.readingNote}>{reason}</p>)}
       <p className={styles.readingNote}>마지막으로 읽은 시각 {formatFinishedAt(latest.finishedAt)}</p>
     </div>}
-    {latest?.finding && !isReading && <FindingCard finding={latest.finding} notes={latest.notes} />}
-    {latest && !latest.finding && !isReading && analysisConfigured && <p className={styles.readingNote + ' ' + styles.findingEmpty}>
+    {latest && !discoveriesOf(latest).length && !isReading && analysisConfigured && <p className={styles.readingNote + ' ' + styles.findingEmpty}>
       근거가 충분한 발견을 찾지 못했어요. 읽은 기록과 출처는 위와 같아요.
     </p>}
     {ended && <p className={styles.notice} role="alert">
@@ -282,29 +283,80 @@ function ReadingPanel({ reading, latest, isReading, canStart, excludedCount, sou
   </>;
 }
 
-// 모델이 만든 발견 1장. 서버가 검증한 근거만 받으며, 원문 주소는 실제로 읽은 노트의 주소만 쓴다.
-function FindingCard({ finding, notes }: { finding: NonNullable<ReadingResult['finding']>; notes: ReadingResult['notes'] }) {
-  const evidence = finding.evidence.flatMap((item) => {
-    const note = notes.find((candidate) => candidate.identifier === item.noteId);
-    return note ? [{ ...item, address: note.address }] : [];
-  });
-  if (!evidence.length) return null;
-  return <article className={styles.finding} aria-labelledby="finding-title">
-    <p className={styles.findingLabel}>{finding.kind === 'shift' ? '생각의 변화' : '반복 관심사'}</p>
-    <h3 id="finding-title">{finding.title}</h3>
-    <p className={styles.findingSummary}>{finding.summary}</p>
-    <ol className={styles.findingEvidence} aria-label="근거 기록">
-      {evidence.map((item, index) => <li key={item.noteId}>
-        {item.quote && <q>{item.quote}</q>}
-        <span className={styles.findingMeta}>
-          <span className={styles.findingDate}>{item.date ?? '날짜 미상'}</span>
-          {item.address.startsWith('https://')
-            ? <a href={item.address} target="_blank" rel="noopener noreferrer">근거 {index + 1} 원문 열기</a>
-            : <span>근거 {index + 1}</span>}
-        </span>
-      </li>)}
-    </ol>
-  </article>;
+// 새 결과는 findings 목록, 이전 결과는 finding 한 장으로 저장돼 있어 둘 다 읽는다.
+function discoveriesOf(result: ReadingResult): Discovery[] {
+  return result.findings ?? (result.finding ? [result.finding] : []);
+}
+
+// 연결 설정 위에 보이는 발견 홈. 반복 관심사(근거 노트 수)와 생각의 흐름(날짜가 확인된 감상)을 나눠 보여준다.
+// 두 영역은 같은 읽기 범위를 쓰므로 범위 안내를 한 번만 둔다. 원문 링크는 실제로 읽은 노트 주소만 쓴다.
+function DiscoveryHome({ result }: { result: ReadingResult }) {
+  const discoveries = discoveriesOf(result);
+  if (!discoveries.length) return null;
+  const notesById = new Map(result.notes.map((note) => [note.identifier, note]));
+  const withNotes = discoveries.map((discovery) => ({
+    ...discovery,
+    evidence: discovery.evidence.flatMap((item) => {
+      const note = notesById.get(item.noteId);
+      return note ? [{ ...item, address: note.address }] : [];
+    }),
+  })).filter((discovery) => discovery.evidence.length > 0);
+  const interests = withNotes.filter((discovery) => discovery.kind === 'interest');
+  const shifts = withNotes.filter((discovery) => discovery.kind === 'shift');
+  if (!interests.length && !shifts.length) return null;
+  const largest = Math.max(1, ...interests.map((discovery) => discovery.evidence.length));
+  const tabScopeUnverified = result.sources.some((source) => source.tabScopeUnverified);
+  const partial = result.partial || result.sources.some((source) => source.issues.length > 0);
+  return <section className={styles.discoveryHome} aria-labelledby="discovery-heading">
+    <div className={styles.discoveryHeader}>
+      <h2 id="discovery-heading">독서노트에서 찾은 발견</h2>
+      <p className={styles.discoveryScope}>
+        읽은 기록 {result.notes.length}건 기준{partial && ' · 부분 분석'}{tabScopeUnverified && ' · 탭 범위 미검증'}
+      </p>
+    </div>
+    <div className={styles.discoveryGrid}>
+      {interests.length > 0 && <div className={styles.discoveryBlock}>
+        <h3>반복 관심사</h3>
+        <ul className={styles.interestList}>
+          {interests.map((discovery) => <li key={discovery.title}>
+            <details className={styles.interest}>
+              <summary>
+                <span className={styles.interestTitle}>{discovery.title}</span>
+                <span className={styles.interestCount}>노트 {discovery.evidence.length}개</span>
+                <span className={styles.interestBar} aria-hidden="true">
+                  <span style={{ width: (discovery.evidence.length / largest) * 100 + '%' }} />
+                </span>
+              </summary>
+              <p className={styles.findingSummary}>{discovery.summary}</p>
+              <EvidenceList evidence={discovery.evidence} label={discovery.title + ' 근거 기록'} />
+            </details>
+          </li>)}
+        </ul>
+      </div>}
+      {shifts.length > 0 && <div className={styles.discoveryBlock}>
+        <h3>생각의 흐름</h3>
+        {shifts.map((discovery) => <article key={discovery.title} className={styles.shift}>
+          <h4>{discovery.title}</h4>
+          <p className={styles.findingSummary}>{discovery.summary}</p>
+          <EvidenceList evidence={discovery.evidence} label={discovery.title + ' 시점별 기록'} timeline />
+        </article>)}
+      </div>}
+    </div>
+  </section>;
+}
+
+function EvidenceList({ evidence, label, timeline = false }: {
+  evidence: Array<DiscoveryEvidence & { address: string }>; label: string; timeline?: boolean;
+}) {
+  return <ol className={timeline ? styles.timeline : styles.findingEvidence} aria-label={label}>
+    {evidence.map((item, index) => <li key={item.noteId}>
+      <span className={styles.findingDate}>{item.date ?? '날짜 미상'}</span>
+      {item.quote && <q>{item.quote}</q>}
+      {item.address.startsWith('https://')
+        ? <a href={item.address} target="_blank" rel="noopener noreferrer">근거 {index + 1} 원문 열기</a>
+        : <span>근거 {index + 1}</span>}
+    </li>)}
+  </ol>;
 }
 
 function readingProgress(reading: ReadingStatus) {

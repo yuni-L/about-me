@@ -4,6 +4,8 @@ import { withNotionClient } from './notion-client';
 import { readingActive, readingExclusion } from './reading-contract';
 import type { DiscoveryGenerator, ReadingStatus } from './reading-contract';
 import { readNotionNotes } from './reading-runtime';
+import { persistCompletedReading, persistConnections } from './session';
+import { preservePreviousReading } from './session-storage';
 import type { NotionSession } from './session';
 
 const runtime = globalThis as typeof globalThis & { aboutMeReadingRuns?: Map<string, AbortController> };
@@ -25,12 +27,18 @@ async function performReading({ session, status, controller, generator }: {
     }
     const notes = result.notes.map(({ body: _body, ...note }) => note);
     status.phase = 'analyzing';
-    const { discoveries: [finding], usage } = await generator.generate({ notes: result.notes, signal });
+    const { discoveries: findings, usage } = await generator.generate({ notes: result.notes, signal });
     status.usage = usage;
     signal.throwIfAborted();
     // 읽기가 성공하고 취소가 없을 때만 결과를 교체한다. 원문 본문은 결과에 포함하지 않는다.
-    session.latestReading = { finishedAt: new Date().toISOString(), listed: status.listed, notes,
-      sources: result.sources, partial: result.sources.some((source) => source.issues.length > 0), ...(finding ? { finding } : {}), usage };
+    try {
+      persistCompletedReading({ session, latest: { finishedAt: new Date().toISOString(), listed: status.listed, notes,
+        sources: result.sources, partial: result.sources.some((source) => source.issues.length > 0), findings, bodyReport: status.bodyReport, usage } });
+    } catch {
+      status.phase = 'failed';
+      status.message = '이번 결과를 저장하지 못했어요. 이전 결과는 남아 있어요.';
+      return;
+    }
     status.phase = 'completed';
   } catch (error) {
     if (error instanceof DiscoveryGenerationError) status.usage = error.usage;
@@ -38,6 +46,9 @@ async function performReading({ session, status, controller, generator }: {
     status.message = signal.aborted ? '읽기를 취소했어요.'
       : error instanceof DiscoveryGenerationError ? error.message
         : session.tokens ? '독서노트를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.' : 'Notion 연결이 만료됐어요. 다시 연결해 주세요.';
+    if (!session.tokens) {
+      try { persistConnections(); } catch { /* 기존 화면에는 다시 연결이 필요하다는 상태를 유지한다. */ }
+    }
   } finally {
     if (controllers.get(session.identifier) === controller) {
       controllers.delete(session.identifier);
@@ -52,6 +63,12 @@ export function startReading({ session, generator }: { session: NotionSession; g
     return { session, status: 409, message: '읽을 수 있는 Notion 탭 주소를 먼저 추가해 주세요.' };
   }
   if (session.busy) return { session, status: 409, message: '진행 중인 확인이 끝난 뒤 다시 시도해 주세요.' };
+  try {
+    persistConnections();
+    preservePreviousReading(session);
+  } catch {
+    return { session, status: 503, message: '분석 결과를 보관할 저장 위치를 열지 못했어요.' };
+  }
   const status: ReadingStatus = { identifier: randomUUID(), phase: 'list', listed: 0, processed: 0, total: 0 };
   const controller = new AbortController();
   controllers.set(session.identifier, controller);

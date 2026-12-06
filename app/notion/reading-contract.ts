@@ -3,6 +3,14 @@ import type { Source } from './source';
 export type ReadingIssue = 'page-list-unverified' | 'tab-required' | 'access-unconfirmed'
   | 'list-incomplete' | 'body-incomplete' | 'rate-limited';
 
+export type BodyFailure = 'truncated' | 'rate-limited' | 'timeout' | 'response-format' | 'empty' | 'access-denied' | 'request-error';
+export type BodyFormatFailure = 'no-payload' | 'identity-unconfirmed' | 'body-field-unrecognized';
+export type BodyReadingReport = {
+  failures: Partial<Record<BodyFailure, number>>;
+  formatFailures?: Partial<Record<BodyFormatFailure, number>>;
+  recoveredSubtrees: number;
+};
+
 export type ReadingSource = {
   identifier: string;
   listed: number;
@@ -26,6 +34,8 @@ export type ReadingResult = {
   notes: ReadNote[];
   sources: ReadingSource[];
   finding?: ReadingFinding;
+  findings?: Discovery[];
+  bodyReport?: BodyReadingReport;
   usage?: AnalysisUsage;
 };
 
@@ -41,6 +51,7 @@ export type ReadingStatus = {
   processed: number;
   total: number;
   read?: number;
+  bodyReport?: BodyReadingReport;
   usage?: AnalysisUsage;
   message?: string;
 };

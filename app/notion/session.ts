@@ -3,9 +3,11 @@ import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { readingExclusion } from './reading-contract';
 import type { ReadingResult, ReadingStatus } from './reading-contract';
+import { loadConnections, saveConnections, saveReading } from './session-storage';
 import type { ConnectionSummary, Source } from './source';
 
-export const notionSessionCookie = 'about-me-notion-session';
+export const notionSessionCookie = 'about-me-notion-browser';
+export const legacyNotionSessionCookie = 'about-me-notion-session';
 export const notionSessionSeconds = 8 * 60 * 60;
 
 export type NotionAuthorization = { state: string; expiresAt: number; verifier?: string };
@@ -13,6 +15,7 @@ export type NotionSession = {
   identifier: string;
   callbackAddress: URL;
   expiresAt: number;
+  credentialRevision?: string;
   sources: Source[];
   busy: boolean;
   reconnect: boolean;
@@ -25,13 +28,32 @@ export type NotionSession = {
 };
 
 // 브라우저에는 세션 식별자 쿠키만 보낸다. 서버 메모리는 진행 중 요청을 공유한다.
-const cache = globalThis as typeof globalThis & { aboutMeNotionSessions?: Map<string, NotionSession> };
+const cache = globalThis as typeof globalThis & { aboutMeNotionSessions?: Map<string, NotionSession>; aboutMeRestoredConnections?: boolean };
 const sessions = cache.aboutMeNotionSessions ??= new Map<string, NotionSession>();
 
 function pruneSessions() {
+  if (!cache.aboutMeRestoredConnections) {
+    cache.aboutMeRestoredConnections = true;
+    for (const session of loadConnections()) {
+      if (!sessions.has(session.identifier)) sessions.set(session.identifier, session);
+    }
+  }
   for (const [identifier, session] of sessions) {
     if (session.expiresAt <= Date.now() && !session.busy) sessions.delete(identifier);
   }
+}
+
+export function persistConnections() {
+  pruneSessions();
+  saveConnections(sessions.values());
+}
+
+// 파일이 정상적으로 교체된 뒤에만 메모리의 최근 성공 결과도 갱신한다.
+export function persistCompletedReading({ session, latest }: { session: NotionSession; latest: ReadingResult }) {
+  if (session.expiresAt <= Date.now() || !session.tokens) throw new Error('Reading session expired');
+  persistConnections();
+  saveReading({ session, latest });
+  session.latestReading = latest;
 }
 
 // 만료 세션을 정리하고 세션을 시작한 앱 주소와 요청 출처가 일치하는지 확인한다.

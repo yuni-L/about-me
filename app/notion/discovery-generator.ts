@@ -62,7 +62,10 @@ const system = `당신은 한 사람의 독서노트를 읽고 그 사람 자신
 - quote는 해당 노트 본문에 글자 그대로 있는 짧은 문장만 넣고, 없으면 null로 둔다. 요약하거나 고쳐 쓰지 않는다.
 - date는 그 노트에 주어진 날짜를 그대로 쓰고, 주어지지 않았으면 null로 둔다. 날짜를 추측하지 않는다.
 - 근거가 부족하면 억지로 만들지 말고 discoveries를 비워 둔다.
-- 가장 뚜렷한 발견부터 최대 3개. title과 summary는 한국어로, summary는 두세 문장으로 쓴다.`;
+- interest는 근거 노트가 많은 주제부터 최대 3개, shift는 가장 뚜렷한 것부터 최대 2개를 찾는다. 한 종류의 근거가 부족하면 그 종류는 내지 않는다.
+- interest의 title은 주제 이름처럼 짧게 쓰고, 근거에는 그 주제에 해당하는 노트를 빠짐없이 넣는다.
+- shift의 근거에는 시점이 다른 본인 감상 2~3건을 넣는다.
+- title과 summary는 한국어로, summary는 두세 문장으로 쓴다.`;
 
 // 노트를 JSON 데이터로 직렬화해, 본문에 어떤 문자열이 있어도 다른 노트나 지시와의 경계를 닫지 못하게 한다.
 function notesPayload(aliases: Map<string, NoteWithBody>) {
@@ -81,16 +84,20 @@ function normalizeSpace(value: string) {
   return value.replace(/\s+/g, ' ').trim();
 }
 
+const maximumInterests = 3;
+const maximumShifts = 2;
+
 // 모델 출력에서 검증을 통과한 근거만 남긴다.
-// - 읽은 노트에 없는 별칭은 제거
+// - 읽은 노트에 없는 별칭은 제거하고, 같은 노트는 한 번만 센다.
 // - 날짜는 서버가 노트에서 확인한 값과 정확히 같을 때만 유지
 // - 인용은 해당 노트 본문에 실제로 있을 때만 유지
-// - 근거 노트가 부족한 발견(관심사 2건 미만, 변화는 확인된 날짜가 다른 2건 미만)은 버린다.
+// - 관심사는 서로 다른 노트 2건 이상, 변화는 확인된 날짜가 있는 근거만 시간순으로 남기고 서로 다른 날짜 2개 이상이어야 한다.
+// 정렬: 관심사는 근거 노트 수 내림차순(같으면 제목순) 최대 3개, 변화는 모델이 낸 순서로 최대 2개.
 export function validateDiscoveries({ raw, notes, aliases }: { raw: RawDiscovery[]; notes: NoteWithBody[]; aliases: Map<string, NoteWithBody> }): Discovery[] {
   const noteIds = new Set(notes.map((note) => note.identifier));
-  return raw.flatMap((discovery) => {
+  const checked = raw.flatMap((discovery): Discovery[] => {
     const seen = new Set<string>();
-    const evidence: DiscoveryEvidence[] = [];
+    let evidence: DiscoveryEvidence[] = [];
     for (const item of discovery.evidence) {
       const note = aliases.get(item.note);
       if (!note || !noteIds.has(note.identifier) || seen.has(note.identifier)) continue;
@@ -103,10 +110,21 @@ export function validateDiscoveries({ raw, notes, aliases }: { raw: RawDiscovery
     }
     const title = discovery.title.trim();
     const summary = discovery.summary.trim();
-    if (!title || !summary || evidence.length < 2) return [];
-    if (discovery.kind === 'shift' && new Set(evidence.map((item) => item.date).filter(Boolean)).size < 2) return [];
+    if (!title || !summary) return [];
+    if (discovery.kind === 'shift') {
+      // 날짜 미상 근거는 변화 시점에 넣지 않는다.
+      evidence = evidence.filter((item) => item.date).sort((left, right) => left.date!.localeCompare(right.date!));
+      if (new Set(evidence.map((item) => item.date)).size < 2) return [];
+    } else if (evidence.length < 2) {
+      return [];
+    }
     return [{ title, kind: discovery.kind, summary, evidence }];
   });
+  const interests = checked.filter((discovery) => discovery.kind === 'interest')
+    .sort((left, right) => right.evidence.length - left.evidence.length || left.title.localeCompare(right.title, 'ko'))
+    .slice(0, maximumInterests);
+  const shifts = checked.filter((discovery) => discovery.kind === 'shift').slice(0, maximumShifts);
+  return [...interests, ...shifts];
 }
 
 function parseOutput(content: Anthropic.Beta.BetaContentBlock[]) {

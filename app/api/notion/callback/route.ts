@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { browserSession, loopbackOrigin, privateHeaders } from '../../../notion/http';
 import { finishAuthorization } from '../../../notion/notion-client';
-import { runSessionWork } from '../../../notion/session';
+import { persistConnections, runSessionWork } from '../../../notion/session';
 
 export const runtime = 'nodejs';
 
@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
         session,
         run: () => finishAuthorization({ session, parameters: request.nextUrl.searchParams }),
       });
+      if (status === 'connected') persistConnections();
     } catch {
       status = 'failed';
     }

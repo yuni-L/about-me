@@ -2,8 +2,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { needsAuthorization } from './notion-client';
 import { readingExclusion } from './reading-contract';
-import type { ReadNote, ReadingIssue, ReadingSource, ReadingStatus } from './reading-contract';
-import { normalizedIdentifier, parseSource, readToolPayloads, resultObject } from './source';
+import type { BodyFailure, BodyFormatFailure, BodyReadingReport, ReadNote, ReadingIssue, ReadingSource, ReadingStatus } from './reading-contract';
+import { normalizedIdentifier, parseSource, readToolPayloads, resultObject, sourceFailureState } from './source';
 import type { Source } from './source';
 
 type Member = { identifier: string; sourceIdentifiers: string[]; row: Record<string, unknown> };
@@ -14,6 +14,11 @@ const readTiming = globalThis as typeof globalThis & { aboutMeNextReadingCall?: 
 const interval = 550;
 const maximumRetryDelay = 30_000;
 
+function requestFailure(error: unknown): BodyFailure {
+  return error instanceof Error && /timeout|timed? out|time limit/i.test(error.name + ' ' + error.message)
+    ? 'timeout' : sourceFailureState(error) === 'unavailable' ? 'access-denied' : 'request-error';
+}
+
 // 공식 조회 도구만 순차적으로 호출하고 한 번의 짧은 제한 오류만 재시도한다.
 function createReader({ client, signal }: { client: Client; signal: AbortSignal }) {
   return async function read(name: 'notion-fetch' | 'notion-query-data-sources', args: Record<string, unknown>) {
@@ -23,7 +28,16 @@ function createReader({ client, signal }: { client: Client; signal: AbortSignal 
       const scheduled = Math.max(now, readTiming.aboutMeNextReadingCall ?? now);
       readTiming.aboutMeNextReadingCall = scheduled + interval;
       await wait(scheduled - now, undefined, { signal });
-      const response = await client.callTool({ name, arguments: args }, undefined, { signal, timeout: 12_000 });
+      let response;
+      try {
+        response = await client.callTool({ name, arguments: args }, undefined, { signal, timeout: 12_000 });
+      } catch (error) {
+        signal.throwIfAborted();
+        if (needsAuthorization(error)) throw error;
+        const failure = requestFailure(error);
+        if (failure === 'timeout' && attempt === 0) continue;
+        return { failure, payloads: [] };
+      }
       signal.throwIfAborted();
       const error = resultObject(resultObject(response.structuredContent)?.error);
       if (!response.isError && !error) {
@@ -38,7 +52,10 @@ function createReader({ client, signal }: { client: Client; signal: AbortSignal 
       const seconds = typeof error?.retry_after_seconds === 'number' ? error.retry_after_seconds : retryMatch ? Number(retryMatch[1]) : undefined;
       const delay = typeof seconds === 'number' && seconds >= 0 ? seconds * 1000 : undefined;
       if (!limited || attempt > 0 || delay === undefined || delay > maximumRetryDelay) {
-        return { issue: limited ? 'rate-limited' as const : undefined, payloads: [] };
+        const failure: BodyFailure = limited ? 'rate-limited' : /timeout|timed? out/i.test(String(error?.code) + errorText)
+          ? 'timeout' : sourceFailureState(response) === 'unavailable' || sourceFailureState(error) === 'unavailable' ? 'access-denied' : 'request-error';
+        if (failure === 'timeout' && attempt === 0) continue;
+        return { failure, payloads: [] };
       }
       await wait(Math.max(interval, delay), undefined, { signal });
     }
@@ -67,7 +84,7 @@ async function enumerateView({ source, summary, members, read, report, queryAsTe
   for (;;) {
     const data = { mode: 'view', view_url: source.address, page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) };
     const result = await read('notion-query-data-sources', { data: queryAsText ? JSON.stringify(data) : data });
-    if (result.issue) summary.issues.push(result.issue);
+    if (result.failure === 'rate-limited') summary.issues.push('rate-limited');
     const page = result.payloads.find((item) => [item.results, item.rows, item.items, item.pages].some(Array.isArray));
     if (!page) break;
     const rows = (page.results ?? page.rows ?? page.items ?? page.pages) as unknown[];
@@ -138,23 +155,102 @@ function findNoteDate({ document, row, text, body }: {
   return { date: null, dateEvidence: null };
 }
 
+function documentContent(document: Record<string, unknown>) {
+  if (typeof document.markdown === 'string') return document.markdown.trim();
+  const text = typeof document.text === 'string' ? document.text : '';
+  const wrapped = text.match(/<content\b[^>]*>([\s\S]*?)<\/content>/i)?.[1];
+  if (wrapped !== undefined) return wrapped.trim();
+  if (document.content_type === 'markdown' && typeof document.text === 'string') return text.trim();
+  if (typeof document.body === 'string') return document.body.trim();
+  if (typeof document.content === 'string') return document.content.trim();
+  if (/<content\s*\/>/i.test(text) || (Object.hasOwn(document, 'text') && !text.trim())) return '';
+}
+
+function blockReference({ value, pageIdentifier }: { value: string; pageIdentifier: string }) {
+  const direct = normalizedIdentifier(value);
+  if (direct) return direct;
+  const scheme = value.match(/^notion:(?:\/\/)?(?:block\/)?([\da-f-]+)$/i)?.[1];
+  if (scheme) return normalizedIdentifier(scheme);
+  const address = parseSource(value);
+  if (address?.pageIdentifier !== pageIdentifier) return;
+  const fragment = new URL(value).hash.slice(1);
+  return fragment ? normalizedIdentifier(fragment) : undefined;
+}
+
+// 응답이 명시한 잘린 하위 트리만 조회하고, 본문 자리 표시자와 일대일로 대응할 때만 복원한다.
+async function restoreBody({ document, body, read, seen, pageIdentifier }: {
+  document: Record<string, unknown>; body: string; read: Reader; seen: Set<string>; pageIdentifier: string;
+}): Promise<{ body?: string; failure?: BodyFailure; recovered: number }> {
+  const raw = Array.isArray(document.unknown_block_ids) ? document.unknown_block_ids : [];
+  const truncated = document.truncated === true || raw.length > 0
+    || (typeof document.unknown_block_count === 'number' && document.unknown_block_count > 0) || /<unknown\b/i.test(body);
+  if (!truncated) return { body, recovered: 0 };
+  const identifiers = new Set(raw.flatMap((value) => typeof value === 'string' ? blockReference({ value, pageIdentifier }) ?? [] : []));
+  const markers = [...body.matchAll(/<unknown\b[^>]*?(?:\/>|>[\s\S]*?<\/unknown\s*>)/gi)].map((matched) => {
+    const value = matched[0].match(/\b(?:url|block[-_]id|id)\s*=\s*["']([^"']+)["']/i)?.[1];
+    return { index: matched.index, text: matched[0], identifier: value ? blockReference({ value, pageIdentifier }) : undefined };
+  });
+  if (!identifiers.size || identifiers.size !== raw.length || markers.length !== identifiers.size
+      || (typeof document.unknown_block_count === 'number' && document.unknown_block_count !== identifiers.size)
+      || new Set(markers.map((marker) => marker.identifier)).size !== identifiers.size
+      || markers.some((marker) => !marker.identifier || !identifiers.has(marker.identifier) || seen.has(marker.identifier))
+      || seen.size + identifiers.size > 50) return { failure: 'truncated', recovered: 0 };
+  for (const identifier of identifiers) seen.add(identifier);
+  let position = 0;
+  let recovered = 0;
+  const segments: string[] = [];
+  for (const marker of markers) {
+    const identifier = marker.identifier!;
+    const result = await read('notion-fetch', { id: identifier });
+    if (result.failure) return { failure: result.failure, recovered };
+    const subtree = result.payloads.find((item) => {
+      const kind = resultObject(item.metadata)?.type ?? item.type ?? item.object;
+      if (typeof kind === 'string' && ['page', 'database', 'view', 'database_view', 'data_source', 'data-source', 'dataSource'].includes(kind)) return false;
+      const address = parseSource(item.url);
+      if (address && address.pageIdentifier !== pageIdentifier) return false;
+      const idMatches = typeof item.id === 'string' && blockReference({ value: item.id, pageIdentifier }) === identifier;
+      const anchorMatches = typeof item.url === 'string' && blockReference({ value: item.url, pageIdentifier }) === identifier;
+      return idMatches || anchorMatches;
+    });
+    const content = subtree && documentContent(subtree);
+    if (!subtree || content === undefined) return { failure: 'truncated', recovered };
+    const child = await restoreBody({ document: subtree, body: content, read, seen, pageIdentifier });
+    if (child.body === undefined) return { failure: child.failure ?? 'truncated', recovered: recovered + child.recovered };
+    segments.push(body.slice(position, marker.index), child.body);
+    position = marker.index + marker.text.length;
+    recovered += child.recovered + 1;
+  }
+  return { body: segments.join('') + body.slice(position), recovered };
+}
+
 // 목록에서 받은 페이지 ID만 조회하고, 응답 URL이 같은 페이지를 가리킬 때만 본문을 채택한다.
-async function readBody({ member, read }: { member: Member; read: Reader }): Promise<{ note?: ReadingInputNote; issue?: ReadingIssue }> {
+async function readBody({ member, read }: { member: Member; read: Reader }): Promise<{
+  note?: ReadingInputNote; failure?: BodyFailure; formatFailure?: BodyFormatFailure; recovered?: number;
+}> {
   const response = await read('notion-fetch', { id: member.identifier });
-  if (response.issue) return { issue: response.issue };
+  if (response.failure) return { failure: response.failure };
+  let identityMatched = false;
   for (const document of response.payloads) {
-    const address = parseSource(document.url);
-    if (address?.pageIdentifier !== member.identifier) continue;
+    const documentAddress = document.url ?? document.page_url;
+    const returnedAddress = parseSource(documentAddress);
     const returnedId = typeof document.id === 'string' ? normalizedIdentifier(document.id) : undefined;
     if (returnedId && returnedId !== member.identifier) continue;
+    const rowAddress = parseSource(member.row.url ?? member.row.page_url ?? member.row.pageUrl ?? resultObject(member.row.page)?.url);
+    const address = returnedAddress ?? (documentAddress === undefined && returnedId === member.identifier ? rowAddress : undefined);
+    if (address?.pageIdentifier !== member.identifier) continue;
+    identityMatched = true;
     const text = typeof document.text === 'string' ? document.text : '';
-    const body = text.match(/<content\b[^>]*>([\s\S]*?)<\/content>/i)?.[1]?.trim();
-    if (!body || document.truncated === true || (typeof document.unknown_block_count === 'number' && document.unknown_block_count > 0)
-      || (Array.isArray(document.unknown_block_ids) && document.unknown_block_ids.length > 0) || /<unknown\b/i.test(body)) continue;
+    const original = documentContent(document);
+    if (original === undefined) continue;
+    const { body, failure, recovered } = await restoreBody({ document, body: original, read,
+      seen: new Set([member.identifier]), pageIdentifier: member.identifier });
+    if (failure || body === undefined) return { failure: failure ?? 'truncated', recovered };
+    if (!body.trim()) return { failure: 'empty', recovered };
     return { note: { identifier: member.identifier, address: address.address, sourceIdentifiers: member.sourceIdentifiers,
-      ...findNoteDate({ document, row: member.row, text, body }), body } };
+      ...findNoteDate({ document, row: member.row, text, body }), body }, recovered };
   }
-  return { issue: 'body-incomplete' };
+  return { failure: 'response-format', formatFailure: identityMatched ? 'body-field-unrecognized'
+    : response.payloads.length ? 'identity-unconfirmed' : 'no-payload' };
 }
 
 // 소스가 겹쳐도 본문은 한 번만 읽고 모든 출처를 남긴다.
@@ -193,18 +289,34 @@ export async function readNotionNotes({ client, sources, signal, status }: {
   }
   status.phase = 'body';
   status.total = members.size;
+  const bodyReport: BodyReadingReport = { failures: {}, recoveredSubtrees: 0 };
+  const formatFailures: Partial<Record<BodyFormatFailure, number>> = {};
+  status.bodyReport = bodyReport;
   const notes: ReadingInputNote[] = [];
   const sourcesById = new Map(sourceResults.map((source) => [source.identifier, source]));
   for (const member of members.values()) {
     signal.throwIfAborted();
+    let failure: BodyFailure | undefined;
     try {
-      const { note, issue } = await readBody({ member, read });
+      const { note, failure: reason, formatFailure, recovered } = await readBody({ member, read });
       if (note) notes.push(note);
-      if (issue) for (const identifier of member.sourceIdentifiers) sourcesById.get(identifier)?.issues.push(issue);
+      failure = reason;
+      bodyReport.recoveredSubtrees += recovered ?? 0;
+      if (formatFailure) {
+        formatFailures[formatFailure] = (formatFailures[formatFailure] ?? 0) + 1;
+        bodyReport.formatFailures = formatFailures;
+      }
     } catch (error) {
       signal.throwIfAborted();
       if (needsAuthorization(error)) throw error;
-      for (const identifier of member.sourceIdentifiers) sourcesById.get(identifier)?.issues.push('body-incomplete');
+      failure = requestFailure(error);
+    }
+    if (failure) {
+      bodyReport.failures[failure] = (bodyReport.failures[failure] ?? 0) + 1;
+      if (failure !== 'empty') {
+        const issue: ReadingIssue = failure === 'rate-limited' ? 'rate-limited' : 'body-incomplete';
+        for (const identifier of member.sourceIdentifiers) sourcesById.get(identifier)?.issues.push(issue);
+      }
     }
     status.processed++;
   }

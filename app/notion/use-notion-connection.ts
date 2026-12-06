@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { readingActive } from './reading-contract';
 import type { ConnectionAction, ConnectionResponse, ConnectionSummary } from './source';
 
-const initialSummary: ConnectionSummary = { connection: 'disconnected', sources: [], busy: false };
+const emptySummary: ConnectionSummary = { connection: 'disconnected', sources: [], busy: false };
 const readingPollInterval = 1500;
 const connectionMessages: Record<string, string> = {
   invalid: 'Notion 연결 요청이 만료됐거나 현재 브라우저의 요청과 일치하지 않아요. 다시 연결해 주세요.',
@@ -23,9 +23,10 @@ const actionProgress: Record<ConnectionAction['action'], string> = {
 };
 
 // 현재 연결 상태를 불러오고 주소 추가·접근 확인·OAuth 이동 요청을 한곳에서 관리한다.
-export function useNotionConnection() {
-  const [summary, setSummary] = useState(initialSummary);
-  const [activity, setActivity] = useState('연결 상태 확인 중');
+// 서버가 렌더링한 초기 상태가 있으면 그것으로 시작하고, 마운트 후 최신 상태를 한 번 더 확인한다.
+export function useNotionConnection(initialSummary?: ConnectionSummary) {
+  const [summary, setSummary] = useState(initialSummary ?? emptySummary);
+  const [activity, setActivity] = useState(initialSummary ? '' : '연결 상태 확인 중');
   const [notice, setNotice] = useState('');
   const activeRequest = useRef<AbortController | null>(null);
   // 요청 순서 번호. 먼저 보낸 요청의 응답이 늦게 도착하면 더 최근 응답을 덮지 않도록 버린다.

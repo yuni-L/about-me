@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { executeConnectionAction } from '../../notion/connection-actions';
 import { browserSession, isSameOriginRequest, loopbackOrigin, sessionResponse } from '../../notion/http';
+import { notionSessionCookie, persistConnections } from '../../notion/session';
 
 export const runtime = 'nodejs';
 
@@ -10,7 +11,9 @@ const unsupportedOriginMessage = '이 주소에서는 Notion에 연결할 수 �
 export function GET(request: NextRequest) {
   const origin = loopbackOrigin(request);
   if (!origin) return sessionResponse({ status: 403, message: unsupportedOriginMessage });
-  return sessionResponse({ session: browserSession({ request, origin }) });
+  const session = browserSession({ request, origin });
+  // 기존 API 경로 쿠키가 있으면 홈에서도 같은 세션을 복원할 수 있도록 루트 쿠키를 발급한다.
+  return sessionResponse({ session, writeCookie: Boolean(session && !request.cookies.has(notionSessionCookie)) });
 }
 
 // 요청 출처와 JSON 형식을 검사한 뒤 유효한 요청만 세션 액션으로 전달한다.
@@ -39,5 +42,12 @@ export async function POST(request: NextRequest) {
     return sessionResponse({ session: existingSession, status: 400, message: '요청을 읽을 수 없어요.' });
   }
 
-  return sessionResponse(await executeConnectionAction({ input, existingSession, origin }));
+  const result = await executeConnectionAction({ input, existingSession, origin });
+  if (result.session && input.action !== 'cancel-reading' && input.action !== 'start-reading') {
+    try { persistConnections(); } catch {
+      return sessionResponse({ ...result, status: 503,
+        message: '연결 설정을 파일에 보관하지 못했어요. 앱을 다시 열면 이 변경이 사라질 수 있어요.' });
+    }
+  }
+  return sessionResponse(result);
 }

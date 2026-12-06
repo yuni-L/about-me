@@ -99,6 +99,7 @@ export async function finishAuthorization({ session, parameters }: { session: No
   });
   if (result !== 'AUTHORIZED' || !session.tokens) return 'invalid';
   session.reconnect = false;
+  session.credentialRevision = randomUUID();
   session.latestReading = undefined;
   resetSourceAccess(session.sources);
   return 'connected';

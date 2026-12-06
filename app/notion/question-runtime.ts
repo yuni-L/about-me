@@ -26,6 +26,11 @@ export function questionStorageScope({ result, session }: { result: ReadingResul
   return createHash('sha256').update(JSON.stringify([session.identifier, session.credentialRevision, result.finishedAt, notes])).digest('hex');
 }
 
+// 지금 범위의 노트를 연결 값과 묶은 해시로만 화면에 보낸다. 화면은 기록의 노트 ID를 같은 방식으로 해시해 대조한다.
+export function questionNoteKeys({ result, session, identity }: { result: ReadingResult; session: NotionSession; identity: string }) {
+  return [...questionScope({ result, session }).keys()].map((noteId) => createHash('sha256').update(JSON.stringify([identity, noteId])).digest('hex'));
+}
+
 function selectedNote({ identifier, date, title }: ReadNote) {
   return { id: identifier, date: date ?? undefined, title };
 }
@@ -91,7 +96,7 @@ export async function runQuestion({ session, result, question, signal, generator
       }
       // 모델이 쓴 답변에서 검증을 통과하거나 강등된 형식만 화면에 확정해서 보낸다.
       emit({ type: 'format', format: answer.format });
-      emit({ type: 'answer', answer, usage });
+      emit({ type: 'answer', answer, usage, scope: questionStorageScope({ result, session }) });
     } catch (error) {
       if (signal.aborted) return;
       const modelError = error instanceof DiscoveryGenerationError ? error : undefined;

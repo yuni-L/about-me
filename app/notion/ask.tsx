@@ -1,13 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { formatDate } from './format';
 import type { AnswerCitation, AnswerNote, AnswerView, AskEvent, AskReadiness, AskSelectedNote, AskStage } from './question-contract';
 import { maximumQuestionLength, questionConnectionHeader } from './question-contract';
 import styles from './settings.module.css';
-import { clearObsoleteQuestionStorage, questionStorageKey, removeQuestionStorage } from './question-storage';
+import { clearObsoleteQuestionStorage, legacyQuestionStorageKey, questionDisconnectKey, questionNoteKey, questionStorageKey, removeQuestionStorage } from './question-storage';
 import { Timeline } from './timeline';
 
 const formatLabels: Record<AnswerView['format'], string> = {
@@ -46,7 +46,7 @@ type PendingAsk = { question: string; phase: 'running' | 'cancelled' | 'failed' 
 type QuestionRecord = { version: 3; savedAt: string; entries: HistoryEntry[]; pending?: PendingAsk };
 
 // 저장된 값의 형태를 확인한다. 버전·저장 시각·범위와 답변의 각 항목까지 맞지 않으면 복원하지 않는다.
-// 항목 하나라도 null이거나 모양이 다르면 렌더가 깨질 수 있으므로 기록 전체를 버린다.
+// 항목 하나라도 null이거나 모양이 다르면 렌더가 깨질 수 있으므로 복원하지 않는다(키는 지우지 않고 다음 저장 때 덮어쓴다).
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isOptionalText = (value: unknown) => value === undefined || isText(value);
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -90,28 +90,37 @@ function migrateSingle(value: unknown): QuestionRecord | undefined {
   if (pendingPhases.has(value.phase as string)) return { ...base, entries: [], pending: { question: value.question, phase: value.phase as PendingAsk['phase'] } };
 }
 
-// 형식이 맞지 않거나 읽을 수 없는 값은 조용히 지운다.
+// 저장된 기록을 읽는다. 형식이 맞지 않거나 읽을 수 없으면 복원하지 않고, 키는 지우지 않은 채 다음 저장에서 덮어쓴다.
+// v3 기록이 없으면 이전 1건 형식(v2)을 옮겨 v3로 저장하고 v2 키를 정리한다.
 function readRecord(identity: string): QuestionRecord | undefined {
   try {
     const raw = localStorage.getItem(questionStorageKey(identity));
-    if (!raw) return;
-    const stored: unknown = JSON.parse(raw);
-    if (validRecord(stored)) return { ...stored, entries: stored.entries.slice(0, maximumHistory) };
-    const migrated = migrateSingle(stored);
-    if (migrated) {
-      localStorage.setItem(questionStorageKey(identity), JSON.stringify(migrated));
-      return migrated;
+    if (raw) {
+      const stored: unknown = JSON.parse(raw);
+      return validRecord(stored) ? { ...stored, entries: stored.entries.slice(0, maximumHistory) } : undefined;
     }
-  } catch { /* 아래에서 지운다. */ }
-  removeQuestionStorage(identity);
+    const legacy = localStorage.getItem(legacyQuestionStorageKey(identity));
+    if (!legacy) return;
+    const migrated = migrateSingle(JSON.parse(legacy));
+    if (migrated) localStorage.setItem(questionStorageKey(identity), JSON.stringify(migrated));
+    localStorage.removeItem(legacyQuestionStorageKey(identity));
+    return migrated;
+  } catch {
+    return undefined;
+  }
 }
 
 // 저장소의 최신 기록을 읽어 고친 뒤 다시 쓴다. 다른 탭이 더한 기록도 잃지 않도록 매번 저장소에서 다시 읽는다.
+// 저장에 실패하면 undefined를 돌려 화면이 메모리 목록에 그대로 쌓게 한다.
 function updateRecord({ identity, change }: { identity: string; change: (record: QuestionRecord) => QuestionRecord }) {
   const current: QuestionRecord = readRecord(identity) ?? { version: 3, savedAt: new Date().toISOString(), entries: [] };
   const next = { ...change(current), savedAt: new Date().toISOString() };
-  try { localStorage.setItem(questionStorageKey(identity), JSON.stringify(next)); } catch { /* 저장 공간을 쓸 수 없으면 복원만 생략한다. */ }
-  return next;
+  try {
+    localStorage.setItem(questionStorageKey(identity), JSON.stringify(next));
+    return next;
+  } catch {
+    return undefined;
+  }
 }
 
 function newEntryId() {
@@ -134,13 +143,14 @@ function applyEvent(trace: AskTrace, askEvent: AskEvent): AskTrace {
 // 자유 질문 화면. 질문은 한 번의 POST 스트림으로 보내고, 주소·서버에는 남기지 않는다.
 // 답변이 완성되면 질문을 답변 위 제목으로 옮기고 입력칸을 비운다. 취소·실패 뒤에는 입력칸에 질문을 남겨 다시 시도하게 한다.
 // 완성된 답변은 질문 기록(최근 10건, 최신순)에 쌓이고, 최신 답변만 펼친다.
-export function AskScreen({ readiness: initialReadiness, storageScope, storageIdentity, storageExpiresAt, availableNoteIds }: {
-  readiness: AskReadiness; storageScope?: string; storageIdentity?: string; storageExpiresAt?: number; availableNoteIds?: string[];
+export function AskScreen({ readiness: initialReadiness, storageScope, storageIdentity, storageExpiresAt, availableNoteKeys }: {
+  readiness: AskReadiness; storageScope?: string; storageIdentity?: string; storageExpiresAt?: number; availableNoteKeys?: string[];
 }) {
-  const availableNotes = useMemo(() => availableNoteIds && new Set(availableNoteIds), [availableNoteIds]);
   const [question, setQuestion] = useState('');
   const [state, setState] = useState<AskState>({ phase: 'idle' });
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  // 지금 읽을 수 없는 노트(권한 거절·삭제된 주소)를 담은 기록. 확인이 끝나기 전 기록은 답변을 열지 않는다.
+  const [readable, setReadable] = useState<Map<string, boolean>>(new Map());
   // 화면을 연 뒤 세션이 만료되거나 다른 탭에서 연결이 바뀌면 질문할 수 없는 상태로 바꾼다.
   const [invalidated, setInvalidated] = useState(false);
   const readiness: AskReadiness = invalidated ? 'expired' : initialReadiness;
@@ -166,32 +176,48 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
     return () => clearTimeout(timer);
   }, [storageIdentity, storageExpiresAt]);
 
-  // 다른 탭이 연결 변경을 확인해 이 연결의 기록을 지우면, 이 탭의 이전 답변도 숨기고 진행 중 요청을 끊는다.
-  // 다른 탭에서 기록을 더하거나 지우면 이 탭의 목록도 같은 기록으로 맞춘다.
+  // 다른 탭이 이 연결이 끝났다고 알리면, 이 탭의 기록·답변도 비우고 진행 중 요청을 끊는다.
+  // 다른 탭에서 기록을 더하거나 지우면 이 탭의 목록도 같은 기록으로 맞춘다. 기록 키가 사라진 것만으로는 연결 끊김으로 보지 않는다.
   useEffect(() => {
     if (!storageIdentity) return;
     const key = questionStorageKey(storageIdentity);
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== key && event.key !== null) return;
-      if (localStorage.getItem(key) === null) {
-        if (event.newValue === null) invalidate.current();
+      if (event.key === questionDisconnectKey) {
+        try {
+          if (event.newValue && JSON.parse(event.newValue).identity === storageIdentity) invalidate.current();
+        } catch { /* 알 수 없는 값은 무시한다. */ }
         return;
       }
-      const record = readRecord(storageIdentity);
-      if (record && storageScope) setHistory(record.entries);
+      if (event.key !== key && event.key !== null) return;
+      setHistory(readRecord(storageIdentity)?.entries ?? []);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [storageIdentity, storageScope]);
+  }, [storageIdentity]);
 
-  // 첫 렌더 뒤에 이 브라우저의 마지막 질문을 복원한다. 연결 값이 없으면 이 기능의 기록을 모두, 있으면 다른 연결의 기록을 지운다.
-  // 범위나 준비 상태가 순간적으로 맞지 않으면 보여주지만 않는다. 진행 중이던 질문은 다시 보내지 않고 멈췄다고 알린다.
+  // 다른 범위에서 받은 기록이 지금 범위에 없는 노트를 담았는지 확인한다. 노트 ID는 연결 값과 함께 해시해 서버가 준 해시와 대조한다.
+  useEffect(() => {
+    if (!storageIdentity) return;
+    const available = new Set(availableNoteKeys ?? []);
+    let current = true;
+    void Promise.all(history.map(async (entry) => {
+      if (entry.scope === storageScope) return [entry.id, true] as const;
+      const keys = await Promise.all(entry.answer.notes.map((note) => questionNoteKey({ identity: storageIdentity, noteId: note.id })));
+      return [entry.id, keys.every((noteKey) => available.has(noteKey))] as const;
+    })).then((checked) => { if (current) setReadable(new Map(checked)); }).catch(() => undefined);
+    return () => { current = false; };
+  }, [history, storageIdentity, storageScope, availableNoteKeys]);
+
+  // 첫 렌더 뒤에 이 브라우저의 질문 기록을 복원한다. 연결 값이 없으면 이 기능의 기록을 모두, 있으면 다른 연결의 기록을 지운다.
+  // 연결이 살아 있으면 질문할 수 없는 상태여도 기록 목록(삭제·모두 지우기)은 보여준다.
+  // 답을 기다리던 질문은 질문할 수 있을 때만 입력칸에 되돌리고, 진행 중이던 질문은 다시 보내지 않고 멈췄다고 알린다.
   useEffect(() => {
     clearObsoleteQuestionStorage(storageIdentity);
-    if (!storageIdentity || initialReadiness !== 'ready' || !storageScope) return;
+    if (!storageIdentity) return;
     const record = readRecord(storageIdentity);
     if (!record) return;
     setHistory(record.entries);
+    if (initialReadiness !== 'ready' || !storageScope) return;
     const stored = record.pending;
     if (!stored) return;
     setQuestion(stored.question);
@@ -265,7 +291,8 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
         if (!active()) return;
         if (askEvent.type === 'answer') {
           // 새 답변을 기록 맨 앞에 넣고 11번째부터는 지운다. 답을 기다리던 질문은 기록으로 옮겨졌으므로 비운다.
-          const entry: HistoryEntry = { id: newEntryId(), savedAt: new Date().toISOString(), scope: storageScope ?? '', question: text, answer: askEvent.answer };
+          // 범위는 서버가 이 답변에 실제로 쓴 값으로 저장한다(화면을 연 뒤 범위가 바뀌었을 수 있다).
+          const entry: HistoryEntry = { id: newEntryId(), savedAt: new Date().toISOString(), scope: askEvent.scope ?? storageScope ?? '', question: text, answer: askEvent.answer };
           const add = (entries: HistoryEntry[]) => [entry, ...entries.filter((item) => item.id !== entry.id)].slice(0, maximumHistory);
           const saved = storageIdentity && storageScope
             ? updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, entries: add(record.entries), pending: undefined }) })
@@ -314,13 +341,13 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
   // 기록 한 건 삭제. 저장소와 화면 목록을 함께 고친다.
   function removeEntry(id: string) {
     setHistory((previous) => previous.filter((entry) => entry.id !== id));
-    if (storageIdentity && storageScope) updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, entries: record.entries.filter((entry) => entry.id !== id) }) });
+    if (storageIdentity) updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, entries: record.entries.filter((entry) => entry.id !== id) }) });
   }
 
   // 기록 모두 지우기. 키를 지우면 다른 탭이 연결 끊김으로 받아들이므로, 빈 기록으로 덮어쓴다.
   function clearHistory() {
     setHistory([]);
-    if (storageIdentity && storageScope) updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, entries: [] }) });
+    if (storageIdentity) updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, entries: [] }) });
   }
 
   const running = state.phase === 'running';
@@ -358,7 +385,7 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
       {state.phase === 'interrupted' && <p className={styles.summaryAlert} role="alert">새로고침으로 진행이 멈췄어요. 질문은 그대로 남겨 두었어요.</p>}
       {state.phase === 'cancelled' && <p className={styles.summaryAlert} role="alert">질문을 취소했어요. 질문은 그대로 남겨 두었어요.</p>}
       {state.phase === 'failed' && <p className={styles.summaryAlert} role="alert">{state.message}</p>}
-      {history.length > 0 && <AvailableNotesContext.Provider value={availableNotes}><section className={styles.askHistory} aria-labelledby="ask-history-heading">
+      {history.length > 0 && <section className={styles.askHistory} aria-labelledby="ask-history-heading">
         <h2 id="ask-history-heading" className={styles.screenReaderOnly}>질문 기록</h2>
         <ol className={styles.askHistoryList}>
           {history.map((entry, index) => {
@@ -367,6 +394,15 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
             const earlier = entry.scope !== storageScope && <p className={styles.askEarlierScope}>이전 범위에서 받은 답변이에요</p>;
             const remove = <button type="button" className={styles.textButton} aria-label={'이 질문 기록 삭제: ' + entry.question}
               onClick={() => removeEntry(entry.id)}>삭제</button>;
+            // 지금 읽을 수 없는 노트를 담은 기록은 인용·내용을 숨기고 질문 제목과 안내, 삭제만 남긴다. 확인 중에는 내용만 잠시 열지 않는다.
+            const entryReadable = entry.scope === storageScope || readable.get(entry.id);
+            if (entryReadable !== true) return <li key={entry.id}>
+              <div className={styles.askHistoryRow}>
+                <h2 id={'answer-' + entry.id} className={styles.askHistoryTitle}>{entry.question}</h2>
+                {remove}
+              </div>
+              {entryReadable === false && <p className={styles.askEarlierScope}>지금 읽을 수 없는 노트가 포함돼 답변을 숨겼어요</p>}
+            </li>;
             // 최신 답변만 펼치고, 이전 기록은 질문 제목만 보이게 접는다.
             return <li key={entry.id}>
               {index === 0
@@ -390,7 +426,7 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
           })}
         </ol>
         <button type="button" className={styles.textButton} onClick={clearHistory}>기록 모두 지우기</button>
-      </section></AvailableNotesContext.Provider>}
+      </section>}
     </main>
   </div>;
 }
@@ -497,13 +533,7 @@ function noteName(note?: AnswerNote) {
   return note?.title || (note?.date ? formatDate(note.date) + ' 노트' : '노트');
 }
 
-// 지금 질문 범위의 노트 목록. 없으면(범위를 모를 때) 모든 원문 링크를 보여준다.
-const AvailableNotesContext = createContext<Set<string> | undefined>(undefined);
-
-// 원문 링크. 지금 범위에 없는 노트(권한 거절·삭제된 주소)는 이전 기록 안에서 링크만 숨기고 날짜·인용은 남긴다.
 function SourceLink({ note, label }: { note?: AnswerNote; label: string }) {
-  const available = useContext(AvailableNotesContext);
-  if (note && available && !available.has(note.id)) return null;
   if (!note?.address.startsWith('https://')) return <span>{label}</span>;
   return <a href={note.address} target="_blank" rel="noopener noreferrer">{label}</a>;
 }

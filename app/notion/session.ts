@@ -137,7 +137,8 @@ export function summarizeSession(session?: NotionSession): ConnectionSummary {
   const stored = session?.tokens ? session.latestReading : undefined;
   const latestReading = stored ? visibleReading({ result: stored, deniedSources }) : undefined;
   // 자동 토큰 갱신과 재분석에는 유지하고, 브라우저 세션이나 자격 증명이 바뀌면 새 저장 키를 쓴다.
-  const questionStorage = session?.tokens && session.expiresAt > Date.now() && sources.length
+  // 주소 수와 무관하게 토큰·세션 만료만 본다. 주소를 모두 지워도 연결이 살아 있으면 질문 기록을 지우지 않는다.
+  const questionStorage = session?.tokens && session.expiresAt > Date.now()
     ? { identity: createHash('sha256').update(JSON.stringify([session.identifier, session.credentialRevision])).digest('hex'),
       expiresAt: session.expiresAt }
     : null;

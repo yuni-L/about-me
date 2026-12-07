@@ -22,6 +22,7 @@ const actionProgress: Record<ConnectionAction['action'], string> = {
   'verify-pending': '추가한 독서노트 주소 확인 중',
   'start-reading': '독서노트 분석 시작하는 중',
   'cancel-reading': '분석 취소 요청 중',
+  'select-tables': '읽을 표 저장하는 중',
 };
 
 // 현재 연결 상태를 불러오고 주소 추가·접근 확인·OAuth 이동 요청을 한곳에서 관리한다.

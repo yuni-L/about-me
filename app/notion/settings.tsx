@@ -16,28 +16,26 @@ import styles from './settings.module.css';
 
 type SourceAction = Extract<ConnectionAction, { identifier: string }>;
 
-// 이번 빌드는 저장된 탭(view 모드)만 끝까지 읽을 수 있다. 행 아래 한 줄로 빠지는 이유를 알린다.
-// 일반 페이지 문구는 PM 지정 문구 그대로, 원본 데이터베이스 문구는 탭 주소만 읽는 이유를 밝힌다.
+// 주소 종류(보기·표·표가 든 페이지)는 앱이 알아서 처리하고, 화면에는 노트를 찾았는지 결과만 쓴다. Notion 구조 용어는 쓰지 않는다.
+// 노트를 찾지 못한 주소(page-list-unverified·tab-required)는 상태 라벨과 한 줄 안내로 알린다.
 // 접근 미확인은 행의 상태 표시가 이미 설명하므로 따로 두지 않는다.
-const exclusionCopy: Partial<Record<ReadingIssue, string>> = {
-  'page-list-unverified': '이 페이지는 아직 분석할 수 없어요. 노트가 모인 표(데이터베이스) 주소를 넣어 주세요.',
-  'tab-required': '표 전체 주소는 아직 분석할 수 없어요. 표 위쪽 탭을 하나 연 뒤 그 주소를 넣어 주세요.',
-};
-// 결과 범위 안내에서 소스 이름 뒤에 붙는 짧은 사유.
+const notesNotFound = { label: '노트를 찾지 못했어요', guide: '이 주소에서 독서노트 목록을 찾지 못했어요. 노트가 모여 있는 표를 열고 그 주소를 넣어 주세요.' };
+const notFoundIssues = new Set<ReadingIssue>(['page-list-unverified', 'tab-required']);
+// 결과 범위 안내에서 주소 이름 뒤에 붙는 짧은 사유.
 const resultIssueCopy: Partial<Record<ReadingIssue, string>> = {
-  'page-list-unverified': '일반 페이지라 분석에서 빠졌어요.',
-  'tab-required': '탭 주소가 아니라 분석에서 빠졌어요.',
+  'page-list-unverified': '독서노트 목록을 찾지 못했어요.',
+  'tab-required': '독서노트 목록을 찾지 못했어요.',
   'access-unconfirmed': '접근을 확인하지 못해 분석에서 빠졌어요.',
   'list-incomplete': '목록을 끝까지 읽지 못했어요.',
   'body-incomplete': '일부 노트 본문을 끝까지 읽지 못했어요.',
   'rate-limited': 'Notion 요청 한도에 걸려 일부만 읽었어요.',
 };
-const tabCopy = {
-  beforeReading: '탭 주소예요. 이 탭에 보이는 노트만 읽어요.',
-  afterReading: (count: number) => '이 탭에 보이는 노트 ' + count + '개를 읽어요.',
-  scopeUnverified: '탭 필터가 적용됐는지 확인하지 못했어요.',
+const tableChoiceCopy = { label: '읽을 표를 골라 주세요', guide: '이 주소에 표가 여러 개 있어요. 읽을 표를 골라 주세요.' };
+const notesCopy = {
+  // 읽을 수 있고 아직 분석 전인 상태. 진행 중처럼 읽히지 않게 다음 행동(분석)을 함께 쓴다.
+  beforeReading: '분석할 준비가 됐어요. 분석하면 노트를 읽어요.',
+  afterReading: (count: number) => '노트 ' + count + '개를 읽을 수 있어요',
 };
-const readingOnlyTabs = '지금은 탭 주소만 분석할 수 있어요.';
 const analysisSetupRequired = '분석 설정이 필요해요';
 const removedSourceNote = '삭제한 독서노트 주소의 노트가 포함돼 있어요';
 const readingInProgressOnHome = '분석이 진행 중이에요. 진행 상황과 취소는 발견 화면에서 볼 수 있어요.';
@@ -79,6 +77,19 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
   const sourceNames = summary.sources.map((source, index) => source.title || '독서노트 주소 ' + (index + 1));
   const reading = summary.reading;
   const isReading = readingActive(reading);
+  // 끝난 분석의 취소·실패 문구는 이 화면에서 진행 중 → 취소·실패로 바뀌는 것을 본 실행에만 보여준다.
+  // 새로고침하거나 다른 화면에서 다시 들어오면 서버에 남은 지난 실행 상태로는 문구를 띄우지 않는다.
+  const [endedOnScreen, setEndedOnScreen] = useState<string>();
+  const watchedReading = useRef<{ identifier?: string; active: boolean }>({ active: false });
+  useEffect(() => {
+    const before = watchedReading.current;
+    watchedReading.current = { identifier: reading?.identifier, active: isReading };
+    if (isReading) setEndedOnScreen(undefined);
+    else if (before.active && before.identifier === reading?.identifier && (reading?.phase === 'cancelled' || reading?.phase === 'failed')) {
+      setEndedOnScreen(reading.identifier);
+    }
+  }, [reading?.identifier, reading?.phase, isReading]);
+  const ended = reading && endedOnScreen === reading.identifier ? endedReadingMessage(reading) : '';
   const exclusions = summary.sources.map(sourceExclusion);
   const includedCount = exclusions.filter((issue) => !issue).length;
   const excludedCount = summary.sources.length - includedCount;
@@ -112,7 +123,7 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
 
   // 홈은 연결과 분석 상태에 맞는 행동을 보여준다. 노트 종이는 '/sources'에서만 보여준다.
   if (view === 'home') {
-    return <DiscoveryScreen connected={connected} result={latest} discoveryActions={summary.discoveryActions} scope={summary.latestScope} reading={reading} isReading={connected && isReading} notice={notice} activity={activity}
+    return <DiscoveryScreen connected={connected} result={latest} discoveryActions={summary.discoveryActions} scope={summary.latestScope} reading={reading} ended={ended} isReading={connected && isReading} notice={notice} activity={activity}
       startEnabled={startEnabled} startReason={startReason} analysisConfigured={summary.analysisConfigured} sourceNames={sourceLabels}
       onStart={startReading} onCancel={cancelReading} />;
   }
@@ -125,7 +136,7 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
     <main className={styles.layout}>
       <div className={styles.introduction}>
         <h1>연결한 독서노트</h1>
-        <p className={styles.introDescription}>Notion 페이지나 데이터베이스 주소를 하나씩 추가하세요.</p>
+        <p className={styles.introDescription}>독서노트가 모여 있는 Notion 주소를 하나씩 추가하세요.</p>
         <div className={styles.connectionStatus}>
           <span className={styles.connectionLabel}>Notion</span>
           <span className={styles.connectionValue} data-status={summary.connection}>
@@ -189,7 +200,7 @@ export function NotionSettings({ initialSummary, view = 'home' }: { initialSumma
             {connectionExpired ? 'Notion 다시 연결' : hasSources ? 'Notion 연결하고 확인' : 'Notion 연결'}
           </button>
         </div>}
-        {connected && hasSources && <ReadingPanel reading={reading} hasResult={Boolean(latest)} scopeChanged={scopeChanged(summary.latestScope)} isReading={isReading}
+        {connected && hasSources && <ReadingPanel ended={ended} hasResult={Boolean(latest)} scopeChanged={scopeChanged(summary.latestScope)} isReading={isReading}
           startEnabled={startEnabled} startReason={startReason} onStart={startReading} />}
       </section>
     </main>
@@ -217,12 +228,13 @@ function SourceRow({ source, name, duplicatePosition, busy, canRecover, exclusio
   exclusion?: ReadingIssue; readSource?: ReadingSource; onAction: (action: SourceAction) => void;
 }) {
   const isFailure = source.state === 'unavailable' || source.state === 'error';
-  const pageExcluded = source.state === 'readable' && exclusion === 'page-list-unverified';
-  // 저장된 보기는 원본과 페이지 ID가 같으므로 보기 ID의 끝자리를 표시해 구분한다.
+  // 표가 여럿인 페이지는 사용자가 고르기 전까지 '노트를 찾지 못함'이 아니라 고를 차례로 보여준다.
+  const choosing = source.state === 'readable' && Boolean(source.tableChoices?.length) && !source.tableChoices?.some(({ selected }) => selected);
+  const notFound = !source.tableChoices?.length && source.state === 'readable' && exclusion !== undefined && notFoundIssues.has(exclusion);
+  // 같은 표의 다른 보기 주소는 페이지 ID가 같으므로 보기 ID의 끝자리로 구분한다.
   const viewIdentifier = source.isViewLink ? new URLSearchParams(source.address.split('?')[1]).get('v') : null;
-  const displayAddress = source.isViewLink
-    ? '탭' + (viewIdentifier ? ' · …' + viewIdentifier.slice(-4) : '')
-    : source.address.replace(/^https:\/\/www\.notion\.so\/[a-f\d]{28}([a-f\d]{4})(?:\?.*)?$/i, 'notion.so/…$1');
+  const displayAddress = source.address.replace(/^https:\/\/www\.notion\.so\/[a-f\d]{28}([a-f\d]{4})(?:\?.*)?$/i, 'notion.so/…$1')
+    + (viewIdentifier ? ' · …' + viewIdentifier.slice(-4) : '');
   // 동명 소스는 주소 끝자리도 같을 수 있어 버튼의 접근성 이름에 목록 순서를 붙인다.
   const actionContext = duplicatePosition === undefined ? '' : ' · ' + displayAddress + ' · 주소 ' + duplicatePosition;
   return <li className={styles.source} data-failure={isFailure}>
@@ -230,17 +242,20 @@ function SourceRow({ source, name, duplicatePosition, busy, canRecover, exclusio
       <h4>{name}</h4>
       <p className={styles.address} title={source.address}>
         <span aria-hidden="true">{displayAddress}</span>
-        <span className={styles.screenReaderOnly}>{source.isViewLink && '탭 · '}{source.address}</span>
+        <span className={styles.screenReaderOnly}>{source.address}</span>
       </p>
     </div>
-    {/* 일반 페이지는 접근돼도 분석에 쓰지 않으므로 성공·경고가 아닌 중립 상태로 보여준다. */}
-    <span className={styles.sourceStatus} data-source-state={pageExcluded ? 'excluded' : source.state}>
-      <StatusMark tone={pageExcluded ? 'off' : source.state === 'readable' ? 'success' : isFailure ? 'warning' : 'pending'} />
-      <span>{pageExcluded ? '분석 제외' : sourceStates[source.state]}</span>
+    {/* 열 수는 있지만 노트를 찾지 못한 주소는 성공·경고가 아닌 중립 상태로 보여준다. */}
+    <span className={styles.sourceStatus} data-source-state={notFound ? 'excluded' : choosing ? 'pending' : source.state}>
+      <StatusMark tone={notFound ? 'off' : choosing ? 'pending' : source.state === 'readable' ? 'success' : isFailure ? 'warning' : 'pending'} />
+      <span>{notFound ? notesNotFound.label : choosing ? tableChoiceCopy.label : sourceStates[source.state]}</span>
     </span>
     {source.state === 'unavailable' && <p className={styles.reason}>현재 승인한 워크스페이스에서 열 수 없어요. Notion에서 주소와 접근 권한을 확인해 주세요.</p>}
     {source.state === 'error' && <p className={styles.reason}>Notion 응답에서 접근 여부를 확인하지 못했어요. 다시 확인해 주세요.</p>}
     <SourceReadingNote source={source} exclusion={exclusion} readSource={readSource} />
+    {source.state === 'readable' && source.tableChoices?.length ? <TableChooser key={source.tableChoices.map(({ selected }) => Number(selected)).join('')}
+      name={name} choices={source.tableChoices} busy={busy}
+      onSave={(tables) => onAction({ action: 'select-tables', identifier: source.identifier, tables })} /> : null}
     <div className={styles.actions}>
       {canRecover && isFailure && (source.state === 'unavailable'
         ? <button className={styles.recover} type="button" disabled={busy} aria-label={name + ' Notion 다시 승인' + actionContext} onClick={() => onAction({ action: 'reauthorize', identifier: source.identifier })}>Notion 다시 승인</button>
@@ -255,21 +270,41 @@ function sourceExclusion(source: SourceSummary): ReadingIssue | undefined {
   return 'readingExclusion' in source ? source.readingExclusion : readingExclusion(source);
 }
 
-// 행 아래 한 줄: 분석에서 빠지는 이유, 또는 탭 주소가 읽는 범위.
+// 행 아래 한 줄: 노트를 찾지 못한 이유, 또는 읽을 수 있는 노트 수(분석 전에는 찾는 중).
 function SourceReadingNote({ source, exclusion, readSource }: { source: SourceSummary; exclusion?: ReadingIssue; readSource?: ReadingSource }) {
-  const excluded = exclusion && exclusionCopy[exclusion];
-  if (excluded) return <p className={styles.readingNote}>{excluded}</p>;
-  if (exclusion || !source.isViewLink) return null;
-  const scope = readSource
-    ? tabCopy.afterReading(readSource.listed) + (readSource.tabScopeUnverified ? ' ' + tabCopy.scopeUnverified : '')
-    : tabCopy.beforeReading;
-  return <p className={styles.readingNote}>{scope}</p>;
+  if (source.state !== 'readable') return null;
+  if (source.tableChoices?.length && !source.tableChoices.some(({ selected }) => selected)) return <p className={styles.readingNote}>{tableChoiceCopy.guide}</p>;
+  if (exclusion && notFoundIssues.has(exclusion)) return <p className={styles.readingNote}>{notesNotFound.guide}</p>;
+  if (exclusion) return null;
+  // 페이지 안 표를 골랐거나 자동으로 정했으면 어떤 표인지 앞에 붙인다.
+  const tables = source.readingTables?.length ? source.readingTables.map((title) => '「' + title + '」').join(', ') + ' · ' : '';
+  return <p className={styles.readingNote}>{tables + (readSource ? notesCopy.afterReading(readSource.listed) : notesCopy.beforeReading)}</p>;
+}
+
+// 페이지 안 표가 여럿일 때 읽을 표를 고른다. 표 이름은 사용자가 지은 것이라 그대로 보여주고, 여러 개를 고를 수 있다.
+function TableChooser({ name, choices, busy, onSave }: {
+  name: string; choices: NonNullable<SourceSummary['tableChoices']>; busy: boolean; onSave: (tables: number[]) => void;
+}) {
+  const [checked, setChecked] = useState(() => choices.flatMap(({ selected }, index) => selected ? [index] : []));
+  const saved = choices.flatMap(({ selected }, index) => selected ? [index] : []);
+  const changed = checked.length !== saved.length || checked.some((index) => !saved.includes(index));
+  return <fieldset className={styles.tableChoices}>
+    <legend className={styles.screenReaderOnly}>{name} 읽을 표</legend>
+    {choices.map((choice, index) => <label key={index}>
+      <input type="checkbox" checked={checked.includes(index)} disabled={busy}
+        onChange={(event) => setChecked((current) => event.target.checked ? [...current, index].sort((left, right) => left - right) : current.filter((item) => item !== index))} />
+      {choice.title || '이름 없는 표 ' + (index + 1)}
+    </label>)}
+    <button type="button" disabled={busy || !checked.length || !changed} onClick={() => onSave(checked)}>
+      {saved.length ? '고른 표 바꾸기' : '이 표 읽기'}
+    </button>
+  </fieldset>;
 }
 
 // 분석을 시작할 수 없는 이유. 설정이 없으면 서버도 409로 거절하므로 같은 문구로 먼저 알린다.
 function readingStartReason({ analysisConfigured, excludedCount, canStart }: { analysisConfigured?: boolean; excludedCount: number; canStart: boolean }) {
   if (analysisConfigured === false) return analysisSetupRequired;
-  if (excludedCount > 0) return '분석에서 빠지는 독서노트 주소 ' + excludedCount + '개' + (canStart ? '' : ' · ' + readingOnlyTabs);
+  if (excludedCount > 0) return '노트를 찾지 못한 주소 ' + excludedCount + '개' + (canStart ? '' : ' · 노트가 모여 있는 표 주소를 넣어 주세요.');
   return '';
 }
 
@@ -293,11 +328,10 @@ function startLabel({ hasResult, scopeChanged: changed }: { hasResult: boolean; 
 }
 
 // 소스 화면의 분석 시작 행동. 진행·취소와 결과 요약은 홈 요약 바에서만 보여주고, 여기서는 진행 중이면 시작만 잠근다.
-function ReadingPanel({ reading, hasResult, scopeChanged: changed, isReading, startEnabled, startReason, onStart }: {
-  reading?: ReadingStatus; hasResult: boolean; scopeChanged: boolean; isReading: boolean; startEnabled: boolean; startReason: string;
+function ReadingPanel({ ended, hasResult, scopeChanged: changed, isReading, startEnabled, startReason, onStart }: {
+  ended: string; hasResult: boolean; scopeChanged: boolean; isReading: boolean; startEnabled: boolean; startReason: string;
   onStart: () => void;
 }) {
-  const ended = endedReadingMessage(reading);
   return <>
     {ended && <p className={styles.notice} role="alert">{ended}</p>}
     <div className={styles.connectionAction} data-primary="true">
@@ -332,19 +366,17 @@ function discoveriesOf(result: ReadingResult): Discovery[] {
 
 // 분석 결과가 있을 때의 홈. 요약 바(분석 범위·시각과 다시 분석·소스 관리), 범위 안내 한 번, 발견 목록 순서로 보여준다.
 // 분석 진행·실패·취소는 요약 바 자리에서 한 줄로 알리고, 새 결과로 바뀌기 전까지 마지막 발견을 유지한다.
-function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel }: {
-  connected: boolean; result?: ReadingResult; discoveryActions?: Record<string, DiscoveryActions>; scope?: ResultScope; reading?: ReadingStatus; isReading: boolean; notice: string; activity: string;
+function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, ended, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel }: {
+  connected: boolean; result?: ReadingResult; discoveryActions?: Record<string, DiscoveryActions>; scope?: ResultScope; reading?: ReadingStatus; ended: string; isReading: boolean; notice: string; activity: string;
   startEnabled: boolean; startReason: string; analysisConfigured?: boolean; sourceNames: Array<{ identifier: string; name: string }>;
   onStart: () => void; onCancel: (identifier: string) => void;
 }) {
-  const ended = endedReadingMessage(reading);
   const status = reading && isReading ? readingProgress(reading) : activity;
   const alert = notice || ended;
   const reasons = (result?.sources ?? []).flatMap((source) => source.issues
     .filter((issue) => resultIssueCopy[issue])
     .map((issue) => (sourceNames.find((item) => item.identifier === source.identifier)?.name ?? '독서노트 주소') + ': ' + resultIssueCopy[issue]));
   const partial = Boolean(result && (result.partial || reasons.length > 0));
-  const tabScopeUnverified = Boolean(result?.sources.some((source) => source.tabScopeUnverified));
   const discoveries = result ? discoveriesOf(result) : [];
   // 결과가 없을 때는 진행 중이거나 첫 실패·취소 메시지가 있을 때만 요약 바 자리를 쓴다.
   const showBar = Boolean(result || isReading || alert);
@@ -366,12 +398,10 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
         </div>
         <p className={styles.screenReaderOnly} role="status">{alert ? '' : status}</p>
       </div>}
-      {!partial && tabScopeUnverified && <p className={styles.scopeLine}>{tabCopy.scopeUnverified}</p>}
       {partial && <details className={styles.scopeNotice}>
         <summary>일부 노트는 읽지 못했어요 <span className={styles.scopeMore}>자세히</span></summary>
         <ul>
           {reasons.map((reason) => <li key={reason}>{reason}</li>)}
-          {tabScopeUnverified && <li>{tabCopy.scopeUnverified}</li>}
         </ul>
       </details>}
       {result && (discoveries.length ? <DiscoveryContent result={result} discoveries={discoveries} actions={discoveryActions} removedSources={scope?.removedSourceIdentifiers ?? []} />

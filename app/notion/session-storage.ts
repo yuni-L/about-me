@@ -10,9 +10,17 @@ import type { NotionSession } from './session';
 import { parseSource } from './source';
 
 const sessionIdentifier = z.uuid();
+const sourceView = z.object({ identifier: z.string().regex(/^[a-f\d]{32}$/), name: z.string().max(160).optional(),
+  databaseIdentifier: z.string().regex(/^[a-f\d]{32}$/).optional(), tableTitle: z.string().max(160).optional() });
 const sourceSchema = z.object({
   identifier: sessionIdentifier, address: z.string(), state: z.enum(['pending', 'readable', 'unavailable', 'error']),
   title: z.string().max(160).optional(), kind: z.enum(['page', 'database', 'data-source', 'view']).optional(),
+  // 표 전체 주소에서 찾은 첫 번째 보기. 다시 시작해도 같은 보기로 읽도록 함께 보관한다.
+  defaultView: sourceView.optional(),
+  defaultViewChecked: z.boolean().optional(),
+  // 페이지 안 표 후보(제목·첫 번째 보기)와 사용자가 고른 표의 보기.
+  tableChoices: z.array(z.object({ title: z.string().max(160).optional(), view: sourceView })).max(5).optional(),
+  selectedViews: z.array(sourceView).max(5).optional(),
 });
 const storedConnection = z.object({
   identifier: sessionIdentifier, callbackAddress: z.string().regex(/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/api\/notion\/callback$/),
@@ -151,7 +159,8 @@ export function loadConnections(): NotionSession[] {
     if (entry.expiresAt <= Date.now()) return [];
     const sources = entry.sources.flatMap((source) => {
       const canonical = parseSource(source.address);
-      return canonical ? [{ ...source, ...canonical }] : [];
+      if (!canonical) return [];
+      return [{ ...source, ...canonical }];
     });
     const result = results.get(entry.identifier);
     const matchingResult = result && result.credentialRevision === entry.credentialRevision && entry.tokens ? result.latest : undefined;

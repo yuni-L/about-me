@@ -3,7 +3,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { needsAuthorization } from './notion-client';
 import { readingExclusion } from './reading-contract';
 import type { BodyFailure, BodyFormatFailure, BodyReadingReport, ReadNote, ReadingIssue, ReadingSource, ReadingStatus } from './reading-contract';
-import { normalizedIdentifier, parseSource, readToolPayloads, resultObject, sourceFailureState } from './source';
+import { normalizedIdentifier, parseSource, readsChosenView, readToolPayloads, resultObject, sourceFailureState, sourceViewAddresses } from './source';
 import type { Source } from './source';
 
 type Member = { identifier: string; sourceIdentifiers: string[]; row: Record<string, unknown> };
@@ -73,16 +73,17 @@ function memberIdentifier(row: Record<string, unknown>) {
 }
 
 // 시작 주소와 조회 옵션을 유지한 채 서버의 다음 커서만 전달한다.
-async function enumerateView({ source, summary, members, read, report, queryAsText }: {
-  source: Source; summary: ReadingSource; members: Map<string, Member>; read: Reader;
+// 한 소스가 보기 여러 개(사용자가 고른 표들)를 읽으면 inView를 함께 써서 같은 노트를 한 번만 센다. 끝까지 읽었으면 true.
+async function enumerateView({ source, viewAddress, inView, summary, members, read, report, queryAsText }: {
+  source: Source; viewAddress: string; inView: Set<string>; summary: ReadingSource; members: Map<string, Member>; read: Reader;
   report: (listed: number) => void; queryAsText: boolean;
 }) {
   const cursors = new Set<string>();
-  const inView = new Set<string>();
+  let complete = false;
   let cursor: string | undefined;
   let missingRow = false;
   for (;;) {
-    const data = { mode: 'view', view_url: source.address, page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) };
+    const data = { mode: 'view', view_url: viewAddress, page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) };
     const result = await read('notion-query-data-sources', { data: queryAsText ? JSON.stringify(data) : data });
     if (result.failure === 'rate-limited') summary.issues.push('rate-limited');
     const page = result.payloads.find((item) => [item.results, item.rows, item.items, item.pages].some(Array.isArray));
@@ -105,14 +106,14 @@ async function enumerateView({ source, summary, members, read, report, queryAsTe
     report(members.size);
     missingRow ||= page.truncated === true;
     if (page.has_more !== true) {
-      summary.listComplete = page.has_more === false && !missingRow;
+      complete = page.has_more === false && !missingRow;
       break;
     }
     if (typeof page.next_cursor !== 'string' || !page.next_cursor || cursors.has(page.next_cursor)) break;
     cursor = page.next_cursor;
     cursors.add(cursor);
   }
-  if (!summary.listComplete) summary.issues.push('list-incomplete');
+  return complete;
 }
 
 const datePattern = /\b((?:19|20)\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?:일|\b)/;
@@ -297,7 +298,7 @@ export async function readNotionNotes({ client, sources, signal, status }: {
   const members = new Map<string, Member>();
   const read = createReader({ client, signal });
   const sourceResults = sources.map((source): ReadingSource => {
-    const excluded = readingExclusion({ ...source, isViewLink: Boolean(source.viewIdentifier) });
+    const excluded = readingExclusion({ ...source, isViewLink: Boolean(source.viewIdentifier), readsDefaultView: readsChosenView(source) });
     return { identifier: source.identifier, listed: 0, listComplete: false, tabScopeUnverified: !excluded, issues: excluded ? [excluded] : [] };
   });
   let toolCursor: string | undefined;
@@ -317,7 +318,14 @@ export async function readNotionNotes({ client, sources, signal, status }: {
     if (!summary.tabScopeUnverified) continue;
     if (!queryTool) { summary.issues.push('list-incomplete'); continue; }
     try {
-      await enumerateView({ source, summary, members, read, queryAsText, report: (listed) => { status.listed = listed; } });
+      // 보기 주소·표의 첫 번째 보기·사용자가 고른 표들의 보기를 차례로 읽고, 모두 끝까지 읽었을 때만 목록 완료로 본다.
+      const inView = new Set<string>();
+      let complete = true;
+      for (const viewAddress of sourceViewAddresses(source)) {
+        complete = await enumerateView({ source, viewAddress, inView, summary, members, read, queryAsText, report: (listed) => { status.listed = listed; } }) && complete;
+      }
+      summary.listComplete = complete;
+      if (!complete) summary.issues.push('list-incomplete');
     } catch (error) {
       signal.throwIfAborted();
       if (needsAuthorization(error)) throw error;

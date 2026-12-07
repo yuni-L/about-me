@@ -62,9 +62,10 @@ export interface DiscoveryGenerator {
   generate(input: { notes: Array<ReadNote & { body: string }>; signal: AbortSignal }): Promise<{ discoveries: Discovery[]; model: string; usage?: AnalysisUsage }>;
 }
 
-export function readingExclusion(source: Pick<Source, 'kind' | 'state'> & { isViewLink: boolean }): ReadingIssue | undefined {
+// 탭 주소이거나, 표 전체 주소에서 첫 번째 보기를 찾았으면 분석에 넣는다.
+export function readingExclusion(source: Pick<Source, 'kind' | 'state'> & { isViewLink: boolean; readsDefaultView?: boolean }): ReadingIssue | undefined {
   if (source.state !== 'readable') return 'access-unconfirmed';
-  if (source.isViewLink) return;
+  if (source.isViewLink || source.readsDefaultView) return;
   return source.kind === 'page' ? 'page-list-unverified' : 'tab-required';
 }
 

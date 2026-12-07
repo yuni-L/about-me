@@ -615,3 +615,9 @@
 .askHistoryActions { display: flex; justify-content: flex-end; }
 .textButton { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--sub); font: inherit; font-size: .875rem; text-decoration: underline; cursor: pointer; }
 .textButton:hover { color: inherit; }
+
+/* 페이지 안 표가 여럿일 때 읽을 표 고르기. 체크 항목과 저장 버튼은 44px 높이를 지킨다. */
+.tableChoices { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; border: 0; grid-column: 1 / -1; }
+.tableChoices label { display: flex; align-items: center; gap: 8px; min-height: 44px; overflow-wrap: anywhere; }
+.tableChoices input { width: 18px; height: 18px; margin: 0; flex: none; }
+.tableChoices button { justify-self: start; min-height: 44px; }

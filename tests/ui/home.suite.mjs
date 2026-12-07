@@ -13,10 +13,39 @@ async function openWithSummary({ browser, origin, view, path, summary }) {
   return { context, page };
 }
 
+// 연결 요약 응답을 시간에 따라 바꾼다: 첫 응답은 switchAfter 밀리초 동안, 그 뒤로는 다음 응답(마지막 것은 반복).
+// 개발 모드에서 첫 요청이 두 번 갈 수 있어 요청 횟수 대신 시간으로 나눈다.
+async function openWithSequence({ browser, origin, view, path, summaries, switchAfter = 2000 }) {
+  const context = await newContext({ browser, origin, view });
+  const started = Date.now();
+  await context.route('**/api/notion', (route) => {
+    const summary = summaries[Math.min(Math.floor((Date.now() - started) / switchAfter), summaries.length - 1)];
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(summary) });
+  });
+  const page = await context.newPage();
+  await page.goto(origin + path);
+  await page.waitForLoadState('networkidle');
+  return { context, page };
+}
+
+const cancelledMessage = '분석을 취소했어요. 독서노트 주소는 그대로예요.';
+const withReading = (phase) => ({ ...homeSummary(), reading: { identifier: 'run-1', phase, listed: 1, processed: 0, total: 0 } });
+
 export async function runHomeSuite({ browser, report, server }) {
   const { origin } = server;
   for (const view of viewports) {
     const check = (name, ok, detail) => report.check({ view: view.name, name, ok, detail });
+    for (const path of ['/', '/sources']) {
+      // 끝난 분석 문구: 처음 들어왔을 때 이미 끝나 있던 실행은 보여주지 않고, 이 화면에서 진행 중 → 취소를 본 경우에만 보여준다
+      let opened = await openWithSequence({ browser, origin, view, path, summaries: [withReading('cancelled')] });
+      await opened.page.waitForTimeout(400);
+      check('[' + path + ' 끝난 분석] 다시 들어오면 지난 취소 문구를 보이지 않음', !(await opened.page.evaluate(() => document.body.innerText)).includes(cancelledMessage));
+      await opened.context.close();
+      opened = await openWithSequence({ browser, origin, view, path, summaries: [withReading('list'), withReading('cancelled')] });
+      await opened.page.getByText(cancelledMessage).waitFor({ timeout: 8000 }).catch(() => undefined);
+      check('[' + path + ' 끝난 분석] 이 화면에서 진행 중 → 취소를 보면 취소 문구를 한 번 보여줌', (await opened.page.evaluate(() => document.body.innerText)).includes(cancelledMessage));
+      await opened.context.close();
+    }
     {
       const { context, page } = await openWithSummary({ browser, origin, view, path: '/', summary: homeSummary() });
       const text = await page.evaluate(() => document.body.innerText);
@@ -62,10 +91,46 @@ export async function runHomeSuite({ browser, report, server }) {
     {
       const summary = homeSummary();
       summary.sources.push({ ...summary.sources[0], identifier: 'denied', state: 'unavailable', title: undefined });
+      // 앱이 읽을 보기를 찾은 주소와 노트를 찾지 못한 주소(종류와 상관없이 결과만 보여준다)
+      summary.sources.push({ identifier: 'table', address: 'https://www.notion.so/' + 'e'.repeat(32), state: 'readable', isViewLink: false, kind: 'database',
+        title: '가상 표', readsDefaultView: true, readingTables: ['독서 기록 표'] });
+      summary.sources.push({ identifier: 'not-found', address: 'https://www.notion.so/' + 'f'.repeat(32), state: 'readable', isViewLink: false, kind: 'page',
+        title: '노트 없는 주소', readingExclusion: 'page-list-unverified' });
+      // 표가 여럿인 페이지: 고르기 전
+      summary.sources.push({ identifier: 'choose', address: 'https://www.notion.so/' + '9'.repeat(32), state: 'readable', isViewLink: false, kind: 'page',
+        title: '표가 여럿인 주소', readingExclusion: 'page-list-unverified',
+        tableChoices: [{ title: '가상 표 하나', selected: false }, { title: '가상 표 둘', selected: false }, { title: '가상 표 셋', selected: false }] });
       const { context, page } = await openWithSummary({ browser, origin, view, path: '/sources', summary });
       const text = await page.evaluate(() => document.querySelector('main').innerText + document.querySelector('header').innerText);
       check("[/sources] 제목 '연결한 독서노트', 입력 라벨 '독서노트 주소', 화면에 '소스' 없음",
         (await page.locator('h1').textContent()) === '연결한 독서노트' && text.includes('독서노트 주소') && !text.includes('소스'), text.match(/.{0,12}소스.{0,12}/)?.[0]);
+      const structureTerm = text.match(/.{0,12}(탭|일반 페이지|표 전체|분석 제외|데이터베이스|저장된 보기).{0,12}/)?.[0];
+      check('[/sources] Notion 구조 용어(탭·일반 페이지·표 전체·분석 제외·데이터베이스) 없음', !structureTerm, structureTerm);
+      const tableRows = await page.evaluate(() => [...document.querySelectorAll('li')].map((item) => item.innerText));
+      check("[/sources 행 안내] 분석 전 '분석할 준비가 됐어요…'(읽는 표가 있으면 「표 제목」 · 앞에), 분석 후 '노트 N개를 읽을 수 있어요', 못 찾으면 상태 '노트를 찾지 못했어요'와 안내",
+        tableRows.some((row) => row.includes('가상 표') && row.includes('「독서 기록 표」 · 분석할 준비가 됐어요. 분석하면 노트를 읽어요.'))
+        && tableRows.some((row) => row.includes('독서 기록') && row.includes('노트 3개를 읽을 수 있어요'))
+        && tableRows.some((row) => row.includes('노트 없는 주소') && row.includes('노트를 찾지 못했어요') && row.includes('이 주소에서 독서노트 목록을 찾지 못했어요. 노트가 모여 있는 표를 열고 그 주소를 넣어 주세요.')),
+        JSON.stringify(tableRows).slice(0, 400));
+      const chooseRow = page.locator('li', { hasText: '표가 여럿인 주소' });
+      const chooseText = await chooseRow.innerText();
+      check("[/sources 표 고르기] 고르기 전 '읽을 표를 골라 주세요'와 표 제목 목록, '노트를 찾지 못했어요' 아님",
+        chooseText.includes('읽을 표를 골라 주세요') && ['가상 표 하나', '가상 표 둘', '가상 표 셋'].every((title) => chooseText.includes(title)) && !chooseText.includes('노트를 찾지 못했어요'), chooseText);
+      const posted = [];
+      await context.route('**/api/notion', (route) => {
+        if (route.request().method() === 'POST') posted.push(route.request().postDataJSON());
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(summary) });
+      });
+      const saveButton = chooseRow.getByRole('button', { name: '이 표 읽기' });
+      const disabledBefore = await saveButton.isDisabled();
+      await chooseRow.getByLabel('가상 표 하나').check();
+      await chooseRow.getByLabel('가상 표 셋').check();
+      await saveButton.click();
+      await page.waitForTimeout(300);
+      const boxes = await chooseRow.locator('label').evaluateAll((labels) => labels.map((label) => Math.round(label.getBoundingClientRect().height)));
+      check('[/sources 표 고르기] 여러 개 골라 저장하면 고른 순서대로 요청, 고르기 전 저장 버튼 잠김, 항목 44px 이상',
+        disabledBefore && JSON.stringify(posted) === JSON.stringify([{ action: 'select-tables', identifier: 'choose', tables: [0, 2] }]) && boxes.every((height) => height >= 44),
+        JSON.stringify({ posted, boxes }));
       await context.close();
     }
   }

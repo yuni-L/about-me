@@ -5,8 +5,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { NotionAuthorization, NotionSession } from './session';
-import { readSourceMetadata, sourceFailureState } from './source';
-import type { NotionReturnPath, Source } from './source';
+import { readEmbeddedTable, readSourceMetadata, sourceFailureState } from './source';
+import type { NotionReturnPath, Source, TableChoice } from './source';
 
 const notionOrigin = 'https://mcp.notion.com';
 const endpoint = new URL('/mcp', notionOrigin);
@@ -119,6 +119,10 @@ function resetSourceAccess(sources: Source[]) {
     source.state = 'pending';
     source.title = undefined;
     source.kind = undefined;
+    // 사용자가 고른 표는 남겨 두고, 다시 확인할 때 후보에 그 표가 있으면 선택을 유지한다.
+    source.defaultView = undefined;
+    source.defaultViewChecked = undefined;
+    source.tableChoices = undefined;
   }
 }
 
@@ -128,17 +132,53 @@ export function needsAuthorization(error: unknown) {
 }
 
 // 응답이 요청한 소스와 일치할 때만 접근을 확인한다. 토큰 문제는 연결 전체를 처리하는 호출부에 전달한다.
-async function checkSourceAccess({ client, source }: { client: Client; source: Source }) {
+export async function checkSourceAccess({ client, source }: { client: Client; source: Source }) {
   try {
     const toolResult = await client.callTool({ name: 'notion-fetch', arguments: { id: source.address } }, undefined, { timeout: 12_000 });
     const details = toolResult.isError ? undefined : readSourceMetadata({ result: toolResult, source });
     source.state = toolResult.isError ? sourceFailureState(toolResult) : details ? 'readable' : 'error';
     source.title = details?.title;
     source.kind = details?.kind;
+    // 보기 주소가 아니면 읽을 보기를 찾아 기억한다. 표 주소는 그 표의 첫 번째 보기, 페이지는 그 안 표의 첫 번째 보기.
+    // 찾지 못하면 '확인했지만 보기 없음'으로 남겨 분석에서 빠진다. 조회 자체가 실패하면(권한·한도·시간 초과) 확인하지 않은 것으로 두고
+    // 접근 상태가 실패 이유를 알린다.
+    const needsView = source.state === 'readable' && !source.viewIdentifier;
+    const previousSelection = new Set(source.selectedViews?.map(({ databaseIdentifier }) => databaseIdentifier));
+    let view = needsView ? details?.defaultView : undefined;
+    const choices: TableChoice[] = [];
+    // 페이지 안 표는 본문 순서대로 다시 조회해 제목과 첫 번째 보기를 모은다(보기는 표 응답에만 있다).
+    for (const table of needsView ? details?.embeddedTables ?? [] : []) {
+      const tableResult = await client.callTool({ name: 'notion-fetch', arguments: { id: table } }, undefined, { timeout: 12_000 });
+      if (tableResult.isError) {
+        source.state = sourceFailureState(tableResult);
+        clearViews(source);
+        return;
+      }
+      const choice = readEmbeddedTable(tableResult);
+      if (choice) choices.push(choice);
+    }
+    // 보기를 가진 표가 하나면 자동으로 고르고, 둘 이상이면 고를 후보로 두어 사용자가 고른 표만 읽는다.
+    // 다시 확인해도 지난번에 고른 표가 후보에 남아 있으면 그 선택을 유지한다.
+    if (choices.length === 1) view = choices[0].view;
+    source.defaultView = view;
+    source.tableChoices = choices.length > 1 ? choices : undefined;
+    source.selectedViews = choices.length > 1
+      ? choices.filter(({ view: choice }) => previousSelection.has(choice.databaseIdentifier)).map(({ view: choice }) => choice)
+      : undefined;
+    source.defaultViewChecked = needsView || undefined;
   } catch (error) {
     if (needsAuthorization(error)) throw error;
     source.state = sourceFailureState(error);
+    clearViews(source);
   }
+}
+
+// 확인하지 못한 주소는 찾아 둔 보기와 표 후보를 지워, 다음 확인에서 처음부터 찾게 한다.
+function clearViews(source: Source) {
+  source.defaultView = undefined;
+  source.defaultViewChecked = undefined;
+  source.tableChoices = undefined;
+  source.selectedViews = undefined;
 }
 
 // 기존 OAuth 연결을 재사용하며 취소하거나 작업이 끝나면 MCP 연결을 닫는다.

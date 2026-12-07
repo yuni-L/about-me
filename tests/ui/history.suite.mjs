@@ -197,6 +197,59 @@ export async function runHistorySuite({ browser, report, server }) {
       await context.close();
     }
     {
+      // 다른 탭에서 진행 중인 질문: 새 탭은 멈췄다고 하지 않고 기다리며, 그 탭이 끝나면 기록에 나타난다
+      const context = await fresh(sessions.first);
+      const runner = await openAsk({ context, origin, plan: [{ delay: 4000, event: { type: 'answer', answer: textAnswer('다른 탭 질문') } }] });
+      await questionBox(runner).fill('다른 탭 질문');
+      await runner.keyboard.press('Enter');
+      await runner.waitForTimeout(300);
+      const waiting = await openAsk({ context, origin });
+      const waitingText = await mainText(waiting);
+      check("[다른 탭 진행 중] '멈췄어요'가 아니라 '다른 탭에서 질문을 처리하고 있어요', 입력칸 비움, 다시 보내지 않음",
+        waitingText.includes('다른 탭에서 질문을 처리하고 있어요') && !waitingText.includes('진행이 멈췄어요') && (await questionBox(waiting).inputValue()) === '' && (await askCount(waiting)) === 0,
+        JSON.stringify({ text: waitingText.slice(0, 200), input: await questionBox(waiting).inputValue(), asks: await askCount(waiting) }));
+      await waiting.getByText('답변 다른 탭 질문', { exact: true }).waitFor({ state: 'attached', timeout: 10000 }).catch(() => undefined);
+      await waiting.waitForTimeout(300);
+      check('[다른 탭 진행 중] 그 탭이 끝나면 안내가 닫히고 답변이 기록에 나타남',
+        !(await mainText(waiting)).includes('다른 탭에서 질문을 처리하고 있어요') && (await titles(waiting)) === '["다른 탭 질문"]');
+      await context.close();
+    }
+    {
+      // 진행하던 탭을 닫아 알림이 끊기면: 기다리던 탭은 멈췄다고 알리고 질문을 되돌린다
+      const context = await fresh(sessions.first);
+      const runner = await openAsk({ context, origin, plan: [{ delay: 60000, event: { type: 'stage', stage: 'search' } }] });
+      await questionBox(runner).fill('닫힌 탭 질문');
+      await runner.keyboard.press('Enter');
+      await runner.waitForTimeout(300);
+      const waiting = await context.newPage();
+      await waiting.clock.install();
+      await waiting.goto(origin + '/ask');
+      await waiting.waitForLoadState('networkidle');
+      const before = (await mainText(waiting)).includes('다른 탭에서 질문을 처리하고 있어요');
+      await runner.close();
+      await waiting.clock.fastForward(20_000);
+      await waiting.waitForTimeout(300);
+      const after = await mainText(waiting);
+      check('[진행 탭 닫힘] 알림이 끊기면 멈췄다고 알리고 질문을 입력칸에 되돌림',
+        before && after.includes('진행이 멈췄어요') && (await questionBox(waiting).inputValue()) === '닫힌 탭 질문' && (await askCount(waiting)) === 0);
+      await context.close();
+    }
+    {
+      // 같은 탭을 새로고침하면 그 탭의 진행은 끝난 것이므로 이전처럼 멈췄다고 알린다
+      const context = await fresh(sessions.first);
+      const page = await openAsk({ context, origin, plan: [{ delay: 60000, event: { type: 'stage', stage: 'search' } }] });
+      await questionBox(page).fill('새로고침 질문');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(300);
+      await page.reload();
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(300);
+      const text = await mainText(page);
+      check('[같은 탭 새로고침] 다른 탭 안내가 아니라 멈춤 안내, 질문 유지, 다시 보내지 않음',
+        text.includes('진행이 멈췄어요') && !text.includes('다른 탭에서') && (await questionBox(page).inputValue()) === '새로고침 질문' && (await askCount(page)) === 0);
+      await context.close();
+    }
+    {
       // 저장 실패: 화면 목록에는 계속 쌓인다
       const context = await fresh(sessions.first);
       await context.addInitScript((prefix) => {

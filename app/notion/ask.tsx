@@ -35,7 +35,8 @@ type AskState =
   | { phase: 'answered'; entryId: string; trace: AskTrace }
   | { phase: 'cancelled'; trace: AskTrace }
   | { phase: 'failed'; message: string; trace: AskTrace }
-  | { phase: 'interrupted' };
+  | { phase: 'interrupted' }
+  | { phase: 'elsewhere' };
 
 // 질문 기록. 이 브라우저의 localStorage에 최근 답변 10건(최신순)과 아직 답이 없는 마지막 질문 1건만 두고, 서버 저장·URL에는 넣지 않는다.
 // 키는 서버가 준 연결 값(storageIdentity: 브라우저 세션·자격 revision의 해시)이고, 기록마다 답을 받은 분석·접근 범위 값(scope)을 둔다.
@@ -43,7 +44,8 @@ type AskState =
 // 노트 본문, 진행 과정(고른 노트·읽기 진행), 오류 문구는 저장하지 않는다. 답변에 이미 표시된 요약·인용·출처 링크만 남는다.
 const maximumHistory = 10;
 type HistoryEntry = { id: string; savedAt: string; scope: string; discoveryId?: string; question: string; answer: AnswerView };
-type PendingAsk = { question: string; discoveryId?: string; phase: 'running' | 'cancelled' | 'failed' };
+// tabId·updatedAt: 진행 중인 질문을 보낸 탭과 그 탭이 마지막으로 살아 있다고 알린 시각. 다른 탭의 진행을 '멈춤'으로 오해하지 않게 한다.
+type PendingAsk = { question: string; discoveryId?: string; phase: 'running' | 'cancelled' | 'failed'; tabId?: string; updatedAt?: number };
 type QuestionRecord = { version: 3; savedAt: string; entries: HistoryEntry[]; pending?: PendingAsk };
 
 // 저장된 값의 형태를 확인한다. 버전·저장 시각·범위와 답변의 각 항목까지 맞지 않으면 복원하지 않는다.
@@ -78,7 +80,8 @@ function validRecord(value: unknown): value is QuestionRecord {
   if (!isRecord(value) || value.version !== 3 || !isDate(value.savedAt)) return false;
   const pending = value.pending;
   return everyItem(value.entries, (entry) => isRecord(entry) && isText(entry.id) && isDate(entry.savedAt) && isText(entry.scope) && isOptionalText(entry.discoveryId) && isQuestion(entry.question) && validAnswer(entry.answer))
-    && (pending === undefined || (isRecord(pending) && isQuestion(pending.question) && isOptionalText(pending.discoveryId) && pendingPhases.has(pending.phase as string)));
+    && (pending === undefined || (isRecord(pending) && isQuestion(pending.question) && isOptionalText(pending.discoveryId) && pendingPhases.has(pending.phase as string)
+      && isOptionalText(pending.tabId) && (pending.updatedAt === undefined || typeof pending.updatedAt === 'number')));
 }
 
 // 이전 형식(마지막 질문 1건)을 기록 형식으로 옮긴다. 답변이 있으면 첫 기록, 없으면 답을 기다리던 질문으로 둔다.
@@ -122,6 +125,30 @@ function updateRecord({ identity, change }: { identity: string; change: (record:
   } catch {
     return undefined;
   }
+}
+
+// 진행 중 표시를 갱신하는 간격과, 갱신이 이보다 오래 끊기면 그 탭이 닫혔다고 보는 시간.
+const heartbeatInterval = 5_000;
+const heartbeatTimeout = 15_000;
+const tabKey = 'about-me-ask-tab';
+
+// 이 탭의 식별자. 새로고침해도 같은 탭이면 같은 값을 쓴다(sessionStorage는 탭마다 따로다).
+function currentTabId() {
+  try {
+    const stored = sessionStorage.getItem(tabKey);
+    if (stored) return stored;
+    const created = newEntryId();
+    sessionStorage.setItem(tabKey, created);
+    return created;
+  } catch {
+    return 'tab';
+  }
+}
+
+// 다른 탭이 지금 이 질문을 처리하고 있는지: 진행 중이고, 다른 탭이 보냈고, 최근에 살아 있다고 알렸다.
+function runningElsewhere(pending?: PendingAsk) {
+  return pending?.phase === 'running' && Boolean(pending.tabId) && pending.tabId !== currentTabId()
+    && typeof pending.updatedAt === 'number' && Date.now() - pending.updatedAt < heartbeatTimeout;
 }
 
 function newEntryId() {
@@ -229,11 +256,50 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
     if (initialReadiness !== 'ready' || !storageScope) return;
     const stored = record.pending;
     if (!stored || stored.discoveryId !== initialDiscovery?.discoveryId) return;
+    // 다른 탭이 지금 처리 중이면 멈췄다고 하지 않고, 그 탭이 끝나면 기록에 나타난다고 알린다. 이 탭에서 다시 보내지도 않는다.
+    if (runningElsewhere(stored)) {
+      setState({ phase: 'elsewhere' });
+      return;
+    }
     setQuestion(stored.question);
     if (stored.phase === 'failed') setState({ phase: 'failed', message: '질문을 처리하지 못했어요. 다시 시도해 주세요.', trace: {} });
     else if (stored.phase === 'cancelled') setState({ phase: 'cancelled', trace: {} });
     else setState({ phase: 'interrupted' });
   }, [initialReadiness, storageIdentity, storageScope, initialDiscovery?.discoveryId]);
+
+  // 이 탭에서 질문을 처리하는 동안 살아 있다고 주기적으로 알린다(다른 탭이 멈춤으로 오해하지 않게).
+  const running = state.phase === 'running';
+  useEffect(() => {
+    if (!running || !storageIdentity) return;
+    const timer = setInterval(() => {
+      const tabId = currentTabId();
+      updateRecord({ identity: storageIdentity, change: (record) => record.pending?.phase === 'running' && record.pending.tabId === tabId
+        ? { ...record, pending: { ...record.pending, updatedAt: Date.now() } } : record });
+    }, heartbeatInterval);
+    return () => clearInterval(timer);
+  }, [running, storageIdentity]);
+
+  // 다른 탭의 처리를 기다리는 동안: 그 탭이 끝나면 안내를 닫고, 알림이 끊기면(탭을 닫음) 멈췄다고 알리고 질문을 되돌린다.
+  const waitingElsewhere = state.phase === 'elsewhere';
+  useEffect(() => {
+    if (!waitingElsewhere || !storageIdentity) return;
+    const check = () => {
+      const pending = readRecord(storageIdentity)?.pending;
+      if (runningElsewhere(pending)) return;
+      if (pending?.phase === 'running') {
+        setQuestion(pending.question);
+        setState({ phase: 'interrupted' });
+      } else {
+        setState({ phase: 'idle' });
+      }
+    };
+    const timer = setInterval(check, heartbeatInterval);
+    window.addEventListener('storage', check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('storage', check);
+    };
+  }, [waitingElsewhere, storageIdentity]);
 
   // 화면을 떠나면(클라이언트 이동·브라우저 이탈·BFCache 보관) 진행 중인 질문을 끊는다. 늦게 온 응답은 이 화면에 반영하지 않는다.
   // BFCache로 보관됐다가 돌아오면 React 상태가 그대로 복원되므로, 끊은 질문은 '취소됨'으로 바꿔 진행 중으로 남지 않게 한다.
@@ -265,7 +331,8 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
     // 취소되거나 다음 질문으로 바뀐 시도의 결과는 화면에 반영하지 않는다.
     const active = () => controller.current === current && !current.signal.aborted;
     const remember = (phase: PendingAsk['phase']) => {
-      if (storageIdentity && storageScope) updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, pending: { question: text, phase, discoveryId: discovery?.discoveryId } }) });
+      if (storageIdentity && storageScope) updateRecord({ identity: storageIdentity, change: (record) => ({ ...record,
+        pending: { question: text, phase, discoveryId: discovery?.discoveryId, tabId: currentTabId(), updatedAt: Date.now() } }) });
     };
     let trace: AskTrace = {};
     setState({ phase: 'running', trace });
@@ -377,7 +444,6 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
     if (storageIdentity) updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, entries: [] }) });
   }
 
-  const running = state.phase === 'running';
   const guide = readiness === 'ready' ? undefined : readinessGuides[readiness];
   const retry = state.phase === 'cancelled' || state.phase === 'failed' || state.phase === 'interrupted';
   return <div className={styles.settingsHome}>
@@ -413,6 +479,7 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
       {running && <AskProgress trace={state.trace} />}
       <p className={styles.screenReaderOnly} role="status">{running ? progressAnnouncement(state.trace) : ''}</p>
       {state.phase === 'interrupted' && <p className={styles.summaryAlert} role="alert">새로고침으로 진행이 멈췄어요. 질문은 그대로 남겨 두었어요.</p>}
+      {state.phase === 'elsewhere' && <p className={styles.summaryAlert} role="status">다른 탭에서 질문을 처리하고 있어요. 끝나면 질문 기록에 나타나요.</p>}
       {state.phase === 'cancelled' && <p className={styles.summaryAlert} role="alert">질문을 취소했어요. 질문은 그대로 남겨 두었어요.</p>}
       {state.phase === 'failed' && <p className={styles.summaryAlert} role="alert">{state.message}</p>}
       {history.length > 0 && <section className={styles.askHistory} aria-labelledby="ask-history-heading">

@@ -156,6 +156,24 @@ function findNoteDate({ document, row, text, body }: {
   return { date: null, dateEvidence: null };
 }
 
+// 노트 페이지의 속성 중 사람이 쓴 텍스트 칸만 '이름: 값' 줄로 모은다.
+// 날짜·생성/수정 시각, 링크, 체크박스(__YES__/__NO__), 여러 값(배열·관계), 숫자처럼 메타 정보인 칸은 뺀다.
+function propertyText({ document, text }: { document: Record<string, unknown>; text: string }) {
+  const embedded = text.match(/<properties\b[^>]*>([\s\S]*?)<\/properties>/i)?.[1];
+  let properties = resultObject(document.properties);
+  try { if (!properties && embedded) properties = resultObject(JSON.parse(embedded)); } catch { /* 읽을 수 없는 속성은 쓰지 않는다. */ }
+  const lines: string[] = [];
+  for (const [name, raw] of Object.entries(properties ?? {})) {
+    if (typeof raw !== 'string') continue;
+    const value = raw.trim();
+    if (!value || /^date:/i.test(name) || dateProperty.test(name) || /created|modified|edited|updated|생성|편집|수정/i.test(name)) continue;
+    if (/^https?:\/\//i.test(value) || /^__(?:YES|NO)__$/.test(value) || /^-?\d+(?:\.\d+)?$/.test(value)) continue;
+    if (/^[[{][\s\S]*[\]}]$/.test(value) || (value.length <= 30 && normalizeDate(value))) continue;
+    lines.push(name + ': ' + value);
+  }
+  return lines.join('\n');
+}
+
 function documentContent(document: Record<string, unknown>) {
   if (typeof document.markdown === 'string') return document.markdown.trim();
   const text = typeof document.text === 'string' ? document.text : '';
@@ -164,7 +182,8 @@ function documentContent(document: Record<string, unknown>) {
   if (document.content_type === 'markdown' && typeof document.text === 'string') return text.trim();
   if (typeof document.body === 'string') return document.body.trim();
   if (typeof document.content === 'string') return document.content.trim();
-  if (/<content\s*\/>/i.test(text) || (Object.hasOwn(document, 'text') && !text.trim())) return '';
+  // 본문 블록 없이 속성만 있는 페이지는 <blank-page>로 온다(실데이터 확인). 형식 오류가 아니라 빈 본문이다.
+  if (/<content\s*\/>/i.test(text) || /<blank-page\b[^>]*(?:\/>|>\s*<\/blank-page\s*>)/i.test(text) || (Object.hasOwn(document, 'text') && !text.trim())) return '';
 }
 
 function blockReference({ value, pageIdentifier }: { value: string; pageIdentifier: string }) {
@@ -255,11 +274,14 @@ async function readBody({ member, read, restore = true }: { member: Member; read
       ? await restoreBody({ document, body: original, read, seen: new Set([member.identifier]), pageIdentifier: member.identifier })
       : { body: original, failure: undefined, recovered: 0 };
     if (failure || body === undefined) return { failure: failure ?? 'truncated', recovered };
-    if (!body.trim()) return { failure: 'empty', recovered };
+    // 표의 텍스트 칸(감상·한 줄 평 등)에 적힌 내용을 '이름: 값' 줄로 본문 앞에 붙인다. 본문이 빈 페이지는 이 줄들이 본문이 된다.
+    // 인용 검증은 이렇게 합친 본문을 기준으로 한다. 날짜는 기존 규칙대로 속성과 원래 본문에서 찾는다.
+    const combined = [propertyText({ document, text }), body.trim()].filter(Boolean).join('\n\n');
+    if (!combined) return { failure: 'empty', recovered };
     const title = [document.title, member.row.title, resultObject(member.row.page)?.title]
       .find((value): value is string => typeof value === 'string' && Boolean(value.trim()))?.trim().slice(0, 160);
     return { note: { identifier: member.identifier, address: address.address, title, sourceIdentifiers: member.sourceIdentifiers,
-      ...findNoteDate({ document, row: member.row, text, body }), body }, recovered };
+      ...findNoteDate({ document, row: member.row, text, body }), body: combined }, recovered };
   }
   return { failure: 'response-format', formatFailure: identityMatched ? 'body-field-unrecognized'
     : response.payloads.length ? 'identity-unconfirmed' : 'no-payload' };

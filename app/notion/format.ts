@@ -6,14 +6,17 @@ export function formatDate(value: string) {
   return matched ? matched[1] + '.' + matched[2] + '.' + matched[3] : value;
 }
 
-// 분석 시각은 요약 바에서 'M월 D일'로 짧게 보여준다. 서버 첫 렌더와 브라우저가 자정 근처에서 다른 날짜를 내지 않도록 서울 시간으로 고정한다.
-const monthDayFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' });
-export function formatMonthDay(value: string) {
+const readingDayFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+const readingTimeFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit', hour12: true });
+
+// 오늘·어제는 서울의 날짜로 비교하고, 다른 날은 날짜와 시각을 함께 보여준다.
+export function formatReadingTime(value: string, now = new Date()) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  // ko-KR 숫자 형식은 '12. 6.'으로 나오므로 월·일 숫자만 꺼내 'M월 D일'로 조립한다.
-  const parts = monthDayFormat.formatToParts(date);
-  const month = parts.find((part) => part.type === 'month')?.value;
-  const day = parts.find((part) => part.type === 'day')?.value;
-  return month && day ? month + '월 ' + day + '일' : '';
+  const day = readingDayFormat.format(date);
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const label = day === readingDayFormat.format(now) ? '오늘'
+    : day === readingDayFormat.format(yesterday) ? '어제'
+      : readingDayFormat.formatToParts(date).filter(({ type }) => type !== 'literal').map(({ value }) => value).join('.');
+  return label + ' ' + readingTimeFormat.format(date);
 }

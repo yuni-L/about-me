@@ -3,12 +3,16 @@ import * as z from 'zod/v4';
 import { claudeQuestionGenerator } from '../../../notion/answer-generator';
 import { browserSession, isSameOriginRequest, loopbackOrigin, privateHeaders } from '../../../notion/http';
 import { askReadiness, maximumQuestionLength, questionConnectionHeader } from '../../../notion/question-contract';
-import { questionScope, runQuestion } from '../../../notion/question-runtime';
+import { discoveryScope, questionScope } from '../../../notion/discovery-scope';
+import { runQuestion } from '../../../notion/question-runtime';
 import { summarizeSession } from '../../../notion/session';
 
 export const runtime = 'nodejs';
 
-const questionInput = z.strictObject({ question: z.string().trim().min(1).max(maximumQuestionLength) });
+const questionInput = z.strictObject({
+  question: z.string().trim().min(1).max(maximumQuestionLength),
+  discoveryId: z.string().max(128).optional(),
+});
 const readinessMessages = {
   disconnected: '독서노트에 질문하려면 Notion을 연결해 주세요.',
   expired: 'Notion 연결이 만료됐어요. 다시 연결해 주세요.',
@@ -51,6 +55,11 @@ export async function POST(request: NextRequest) {
   if (!session || !result || !questionScope({ result, session }).size) {
     return rejectRequest(409, '지금 연결한 주소에서 물어볼 노트를 찾지 못했어요. 독서노트 관리에서 다시 분석해 주세요.');
   }
+  const { discoveryId } = input.data;
+  if (discoveryId !== undefined && !discoveryScope({ result, session, discoveryId })) {
+    return Response.json({ message: '현재 범위에서 이 발견의 근거를 찾지 못해 자유 질문으로 이동했어요.', discoveryUnavailable: true },
+      { status: 404, headers: privateHeaders });
+  }
   if (session.busy || (session.authorization && session.authorization.expiresAt > Date.now())) {
     return rejectRequest(409, '진행 중인 작업이 끝난 뒤 다시 시도해 주세요.');
   }
@@ -61,7 +70,7 @@ export async function POST(request: NextRequest) {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(response) {
-      void runQuestion({ session, result, question: input.data.question, signal, generator: claudeQuestionGenerator,
+      void runQuestion({ session, result, question: input.data.question, discoveryId, signal, generator: claudeQuestionGenerator,
         emit(event) {
           if (!signal.aborted) response.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
         },

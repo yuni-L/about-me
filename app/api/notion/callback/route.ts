@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { browserSession, loopbackOrigin, privateHeaders } from '../../../notion/http';
+import { browserSession, appOrigin, privateHeaders } from '../../../notion/http';
 import { finishAuthorization } from '../../../notion/notion-client';
 import { persistConnections, runSessionWork } from '../../../notion/session';
 
@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 
 // Notion에서 돌아오면 현재 브라우저 세션에서 시작한 승인만 토큰으로 교환한다.
 export async function GET(request: NextRequest) {
-  const origin = loopbackOrigin(request);
+  const origin = appOrigin(request);
   if (!origin) return new Response(null, { status: 403, headers: privateHeaders });
   const session = browserSession({ request, origin });
   let status = 'invalid';

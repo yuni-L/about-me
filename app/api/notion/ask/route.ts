@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server';
 import * as z from 'zod/v4';
 import { claudeQuestionGenerator } from '../../../notion/answer-generator';
-import { browserSession, isSameOriginRequest, loopbackOrigin, privateHeaders } from '../../../notion/http';
+import { browserSession, isSameOriginRequest, appOrigin, privateHeaders } from '../../../notion/http';
 import { askReadiness, maximumQuestionLength, questionConnectionHeader } from '../../../notion/question-contract';
 import { discoveryScope, questionScope } from '../../../notion/discovery-scope';
 import { runQuestion } from '../../../notion/question-runtime';
@@ -26,7 +26,7 @@ function rejectRequest(status: number, message: string) {
 
 // 쿠키와 출처를 검사한 뒤에만 질문을 실행한다. 질문은 URL이나 세션 데이터에 넣지 않는다.
 export async function POST(request: NextRequest) {
-  const origin = loopbackOrigin(request);
+  const origin = appOrigin(request);
   if (!origin || !isSameOriginRequest(request, origin)) return rejectRequest(403, '같은 앱 화면에서 다시 시도해 주세요.');
   if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') ?? '')) {
     return rejectRequest(415, '질문 요청 형식을 확인해 주세요.');

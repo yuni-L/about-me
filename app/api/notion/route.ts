@@ -1,28 +1,28 @@
 import type { NextRequest } from 'next/server';
 import { executeConnectionAction } from '../../notion/connection-actions';
-import { browserSession, isSameOriginRequest, loopbackOrigin, sessionResponse } from '../../notion/http';
+import { browserSession, isSameOriginRequest, appOrigin, sessionResponse } from '../../notion/http';
 import { notionSessionCookie, persistConnections } from '../../notion/session';
 import { connectionStorageWarning } from '../../notion/source';
 
 export const runtime = 'nodejs';
 
-const unsupportedOriginMessage = '이 주소에서는 Notion에 연결할 수 없어요. 브라우저에서 http://localhost:3000/을 열어 주세요.';
+const unsupportedOriginMessage = '이 주소에서는 Notion에 연결할 수 없어요. 이 컴퓨터의 http://localhost:3000/이나 설정한 공개 주소로 열어 주세요.';
 
 // 첫 화면과 OAuth 복귀 시 브라우저 세션의 현재 상태를 읽는다.
 export function GET(request: NextRequest) {
-  const origin = loopbackOrigin(request);
+  const origin = appOrigin(request);
   if (!origin) return sessionResponse({ status: 403, message: unsupportedOriginMessage });
   const session = browserSession({ request, origin });
   // 기존 API 경로 쿠키가 있으면 홈에서도 같은 세션을 복원할 수 있도록 루트 쿠키를 발급한다.
-  return sessionResponse({ session, writeCookie: Boolean(session && !request.cookies.has(notionSessionCookie)) });
+  return sessionResponse({ session, origin, writeCookie: Boolean(session && !request.cookies.has(notionSessionCookie)) });
 }
 
 // 요청 출처와 JSON 형식을 검사한 뒤 유효한 요청만 세션 액션으로 전달한다.
 export async function POST(request: NextRequest) {
-  const origin = loopbackOrigin(request);
+  const origin = appOrigin(request);
   if (!origin) return sessionResponse({ status: 403, message: unsupportedOriginMessage });
   if (!isSameOriginRequest(request, origin)) {
-    return sessionResponse({ status: 403, message: '브라우저에서 요청을 보낸 앱 주소를 확인하지 못했어요. http://localhost:3000/을 새 탭에 직접 열어 주세요.' });
+    return sessionResponse({ status: 403, message: '브라우저에서 요청을 보낸 앱 주소를 확인하지 못했어요. 앱 주소를 새 탭에 직접 열어 주세요.' });
   }
   if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') ?? '')) {
     return sessionResponse({ status: 415, message: '연결 요청 형식이 올바르지 않아요. 페이지를 새로고침해 주세요.' });
@@ -46,8 +46,8 @@ export async function POST(request: NextRequest) {
   const result = await executeConnectionAction({ input, existingSession, origin });
   if (result.session && input.action !== 'cancel-reading' && input.action !== 'start-reading') {
     try { persistConnections(); } catch {
-      return sessionResponse({ ...result, status: 503, message: connectionStorageWarning });
+      return sessionResponse({ ...result, origin, status: 503, message: connectionStorageWarning });
     }
   }
-  return sessionResponse(result);
+  return sessionResponse({ ...result, origin });
 }

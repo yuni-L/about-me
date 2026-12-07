@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { compareDiscovery } from '../../../../notion/comparison-runtime';
 import type { CompareResponse } from '../../../../notion/discovery-contract';
 import { discoveryScope } from '../../../../notion/discovery-scope';
-import { browserSession, isSameOriginRequest, loopbackOrigin, privateHeaders } from '../../../../notion/http';
+import { browserSession, isSameOriginRequest, appOrigin, privateHeaders } from '../../../../notion/http';
 import { questionConnectionHeader } from '../../../../notion/question-contract';
 import { summarizeSession } from '../../../../notion/session';
 
@@ -14,7 +14,7 @@ function json(body: CompareResponse, status: number) {
 
 // 경로의 발견 ID를 현재 브라우저 세션과 대조한 뒤 서버가 추천한 두 기록만 비교한다.
 export async function POST(request: NextRequest, { params }: { params: Promise<{ discoveryId: string }> }) {
-  const origin = loopbackOrigin(request);
+  const origin = appOrigin(request);
   if (!origin || !isSameOriginRequest(request, origin)) return json({ message: '같은 앱 화면에서 다시 시도해 주세요.' }, 403);
   const { discoveryId } = await params;
   const session = browserSession({ request, origin });

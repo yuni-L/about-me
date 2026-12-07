@@ -1,16 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { appOrigin, isSecureOrigin } from './public-access';
 import { getSession, legacyNotionSessionCookie, notionSessionCookie, summarizeSession } from './session';
 
 export const privateHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 
-// 로컬 루프백 주소에서만 Notion 연결을 허용하고 콜백에 쓸 출처를 만든다.
-export function loopbackOrigin(request: { headers: Headers }) {
-  const host = request.headers.get('host');
-  if (!host || !/^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/.test(host)) return;
-  const address = 'http://' + host;
-  return URL.canParse(address) ? new URL(address).origin : undefined;
-}
+// 로컬 루프백 주소나 설정한 공개 주소에서만 Notion 연결을 허용하고 콜백에 쓸 출처를 만든다(판정은 public-access).
+export { appOrigin };
 
 // 브라우저가 Origin을 생략하거나 null로 보내면 Sec-Fetch-Site로 같은 출처인지 확인한다.
 export function isSameOriginRequest(request: NextRequest, expectedOrigin: string) {
@@ -27,8 +23,9 @@ export function browserSession({ request, origin }: { request: NextRequest; orig
 }
 
 // 화면에 필요한 세션 요약을 보내고 새 세션이 생성된 요청에만 HttpOnly 쿠키를 설정한다.
-export function sessionResponse({ session, message, authorizationAddress, status, writeCookie }: {
+export function sessionResponse({ session, message, authorizationAddress, status, writeCookie, origin }: {
   session?: ReturnType<typeof browserSession>;
+  origin?: string;
   message?: string;
   authorizationAddress?: string;
   status?: number;
@@ -37,7 +34,8 @@ export function sessionResponse({ session, message, authorizationAddress, status
   const response = NextResponse.json({ ...summarizeSession(session), message, authorizationAddress }, { status, headers: privateHeaders });
   if (writeCookie && session) {
     response.cookies.set(notionSessionCookie, session.identifier, {
-      httpOnly: true, sameSite: 'lax', maxAge: Math.max(0, Math.ceil((session.expiresAt - Date.now()) / 1000)), path: '/',
+      // 공개 https 주소로 열었으면 쿠키도 https에서만 보낸다.
+      httpOnly: true, secure: isSecureOrigin(origin), sameSite: 'lax', maxAge: Math.max(0, Math.ceil((session.expiresAt - Date.now()) / 1000)), path: '/',
     });
   }
   return response;

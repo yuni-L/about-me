@@ -6,6 +6,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { OAuthClientInformationFullSchema, OAuthClientInformationSchema, OAuthTokensSchema } from '@modelcontextprotocol/sdk/shared/auth.js';
 import * as z from 'zod/v4';
 import type { ReadingResult } from './reading-contract';
+import { publicOrigin } from './public-access';
 import type { NotionSession } from './session';
 import { parseSource } from './source';
 
@@ -23,7 +24,9 @@ const sourceSchema = z.object({
   selectedViews: z.array(sourceView).max(5).optional(),
 });
 const storedConnection = z.object({
-  identifier: sessionIdentifier, callbackAddress: z.string().regex(/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/api\/notion\/callback$/),
+  // 콜백 주소는 로컬 루프백 주소이거나, 지금 설정된 공개 주소일 때만 복원한다.
+  identifier: sessionIdentifier, callbackAddress: z.string().refine((value) => /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/api\/notion\/callback$/.test(value)
+    || (Boolean(publicOrigin()) && value === publicOrigin() + '/api/notion/callback')),
   expiresAt: z.number().int(), sources: z.array(sourceSchema).max(20), reconnect: z.boolean(), credentialRevision: sessionIdentifier.optional(),
   tokens: OAuthTokensSchema.optional(), clientInformation: z.union([OAuthClientInformationFullSchema, OAuthClientInformationSchema]).optional(),
 });

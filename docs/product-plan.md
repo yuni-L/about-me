@@ -137,7 +137,7 @@ MVP는 현재 독서노트 연결 정보, 마지막 성공 분석 결과 한 건
 | 화면 | **CSS Modules와 공통 CSS 토큰.** PC와 모바일의 반응형 레이아웃, 색상과 글자 계층, 타임라인·막대·근거 패널을 구현한다. |
 | 외부 연동 | **공식 Notion MCP + OAuth, Claude API.** Notion은 공식 원격 MCP 서버의 읽기 도구(`notion-fetch`, `notion-query-data-sources`)만 호출한다. 분석과 질문은 Claude API(`claude-opus-5-5`)의 구조화 출력으로 받고, 키는 서버 환경 변수 `ANTHROPIC_API_KEY`에 둔다. 질문 진행은 NDJSON 스트림으로 화면에 전달한다. |
 | 데이터 계약 | **TypeScript + Zod.** 화면 응답과 사용자 액션을 검증하고, 실제 조회한 ID를 기준으로 출처·날짜·집계를 확인한다. |
-| 저장 | **로컬 Node.js 서버의 JSON 파일.** 저장소 밖(`~/.local/state/about-me/`)에 연결 정보와 세션별 마지막 성공 결과를 보관하고, 새 분석이 성공했을 때만 교체한다. Notion 토큰은 이 파일에 평문으로 들어가므로 로컬 개발용 구성이다. 질문 기록은 브라우저 localStorage에만 둔다. 다중 사용자, 기기 간 동기화 또는 분석 이력이 필요해지면 DB를 검토한다. |
+| 저장 | **로컬 Node.js 서버의 JSON 파일.** 저장소 밖(`~/.local/state/about-me/`)에 연결 정보와 세션별 마지막 성공 결과를 보관하고, 새 분석이 성공했을 때만 교체한다. Notion 토큰은 이 파일에 평문으로 들어가므로 로컬 개발용 구성이다. 앱은 기본적으로 이 컴퓨터(로컬 루프백 주소)에서만 열리고, 가끔 외부에 보여줄 때는 ngrok 같은 터널의 고정 https 주소를 `ABOUT_ME_PUBLIC_ORIGIN`으로 설정해 그 주소만 추가로 허용한다. 공개 주소로 들어온 요청은 `ABOUT_ME_ACCESS_PASSWORD` 접속 비밀번호를 먼저 확인하고(서명한 HttpOnly·Secure 쿠키, 30일), 이 컴퓨터에서 연 요청은 면제한다. 같은 출처 검사·Notion 승인 콜백·복귀 주소는 그 공개 주소 기준으로 동작한다. 질문 기록은 브라우저 localStorage에만 둔다. 다중 사용자, 기기 간 동기화 또는 분석 이력이 필요해지면 DB를 검토한다. |
 
 Next.js로 저장된 결과의 첫 화면 렌더링과 사용자가 실행하는 수동 갱신에서 서버·클라이언트 경계를 직접 경험한다. [Server와 Client Components](https://nextjs.org/docs/app/getting-started/server-and-client-components) · [Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 

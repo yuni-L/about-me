@@ -52,23 +52,37 @@ export async function runHomeSuite({ browser, report, server }) {
       const text = await page.evaluate(() => document.body.innerText);
       const lastAnalysis = page.locator('[class*=lastAnalysis]');
       const expectedTime = /마지막 분석 \d{4}\.\d{2}\.\d{2} (오전|오후) \d{1,2}:\d{2} · 노트 3건/;
-      check('[홈 마지막 분석] 버튼 아래 날짜·서울 시각·노트 수가 한 번 표시됨',
-        await lastAnalysis.count() === 1 && expectedTime.test(await lastAnalysis.innerText())
-        && (await lastAnalysis.boundingBox()).y > (await page.getByRole('button', { name: '다시 분석' }).boundingBox()).y);
+      check('[홈 마지막 분석] 상태 줄에 날짜·서울 시각·노트 수가 한 번 표시됨',
+        await lastAnalysis.count() === 1 && expectedTime.test(await lastAnalysis.innerText()));
       check("[홈] '독서노트 관리' 링크, 화면에 '소스' 없음", (await page.getByRole('link', { name: '독서노트 관리' }).count()) === 1 && !text.includes('소스'), text.match(/.{0,10}소스.{0,10}/)?.[0]);
 
-      // 요약 바 버튼: 300~1280px 어디서나 글자 한 줄, 가운데, 44px 이상, 가로 넘침 없음
+      // 화면 폭에 따라 상태와 조작이 정해진 행에 있고 서로 겹치지 않는지 확인한다.
       for (const width of [...new Set([view.viewport.width, view.mobile ? 300 : 1024])]) {
         await page.setViewportSize({ width, height: view.viewport.height });
-        const buttons = await page.evaluate(() => [...document.querySelectorAll('[class*=summaryActions] button, [class*=summaryActions] a')].map((element) => {
-          const range = document.createRange();
-          range.selectNodeContents(element);
-          return { lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
-            height: Math.round(element.getBoundingClientRect().height), align: getComputedStyle(element).textAlign };
-        }));
-        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-        check('[홈 ' + width + 'px] 요약 바 버튼 한 줄·가운데·44px 이상·넘침 없음',
-          buttons.length >= 2 && buttons.every((button) => button.lines === 1 && button.height >= 44 && button.align === 'center') && !overflow, JSON.stringify(buttons));
+        const layout = await page.evaluate(() => {
+          const bar = document.querySelector('[class*=resultSummaryBar]');
+          const measure = (element) => {
+            const rect = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            return { x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom, height: rect.height, width: rect.width,
+              font: style.fontSize, border: style.borderTopWidth, background: style.backgroundColor, wrap: style.whiteSpace };
+          };
+          const [ask, again, manage] = [...bar.querySelectorAll('[class*=resultActions] a, [class*=resultActions] button')].map(measure);
+          return { bar: measure(bar), status: measure(bar.querySelector('[class*=lastAnalysis]')), badge: measure(bar.querySelector('[class*=scopeBadge]')),
+            ask, again, manage, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+        });
+        const { bar, status, badge, ask, again, manage, overflow } = layout;
+        const separate = [ask, again, manage].every((control) => control.height >= 44 && control.wrap === 'nowrap')
+          && ask.background !== 'rgba(0, 0, 0, 0)' && [again, manage].every((control) => control.font === '14px'
+            && control.background === 'rgba(0, 0, 0, 0)' && control.border === '0px');
+        const sameRow = (left, right) => Math.abs((left.y + left.height / 2) - (right.y + right.height / 2)) < 2;
+        const positioned = view.mobile
+          ? Math.max(status.bottom, badge.bottom) <= ask.y && Math.abs(ask.width - bar.width) < 2
+            && ask.bottom <= again.y && sameRow(again, manage) && again.right <= manage.x
+          : sameRow(ask, again) && sameRow(again, manage) && status.right <= badge.x && badge.right <= ask.x
+            && ask.right <= again.x && again.right <= manage.x;
+        check('[홈 ' + width + 'px] 주 버튼 1개, 텍스트 버튼 44px, 상태와 버튼 배치',
+          separate && positioned && !overflow && (width === 300 || sameRow(status, badge)), JSON.stringify(layout));
       }
       await page.setViewportSize(view.viewport);
 
@@ -94,6 +108,29 @@ export async function runHomeSuite({ browser, report, server }) {
         JSON.stringify(geometry).slice(0, 240));
       await context.close();
     }
+    {
+      const summary = withReading('list');
+      const { context, page } = await openWithSummary({ browser, origin, view, path: '/', summary });
+      const status = page.locator('[class*=analysisStatus]');
+      const cancel = status.getByRole('button', { name: '취소', exact: true });
+      const requests = [];
+      await context.route('**/api/notion', (route) => {
+        if (route.request().method() === 'POST') {
+          requests.push(route.request().postDataJSON());
+          summary.reading.phase = 'cancelling';
+        }
+        return route.fulfill({ json: summary });
+      });
+      const size = await cancel.boundingBox();
+      const showsProgress = (await status.innerText()).includes('목록 읽기 · 1건');
+      await cancel.click();
+      await status.getByRole('button', { name: '취소하는 중', exact: true }).waitFor();
+      check('[홈 분석 중] 상태 줄에 진행과 취소, 마지막 분석과 다시 분석은 숨김',
+        showsProgress && size.height >= 44 && await page.locator('[class*=lastAnalysis], [class*=scopeBadge]').count() === 0
+        && await page.getByRole('button', { name: '다시 분석', exact: true }).count() === 0
+        && JSON.stringify(requests) === JSON.stringify([{ action: 'cancel-reading', identifier: 'run-1' }]));
+      await context.close();
+    }
     const now = new Date('2026-12-08T00:30:00+09:00');
     const exactWeek = '2026-12-01T00:30:00+09:00';
     for (const { finishedAt, latestScope, expected, label } of [
@@ -107,10 +144,9 @@ export async function runHomeSuite({ browser, report, server }) {
       if (latestScope) summary.latestScope = { ...latestScope, removedSourceIdentifiers: [], analyzedSourceCount: 1 };
       const { context, page } = await openWithSummary({ browser, origin, view, path: '/', summary, now });
       const badges = await page.locator('[class*=scopeBadge]').allTextContents();
-      const action = latestScope ? '새 범위로 분석하기' : '다시 분석';
       check('[홈 분석 배지] ' + label,
         JSON.stringify(badges) === JSON.stringify(expected ? [expected] : [])
-        && await page.getByRole('button', { name: action, exact: true }).count() === 1, JSON.stringify(badges));
+        && await page.getByRole('button', { name: '다시 분석', exact: true }).count() === 1, JSON.stringify(badges));
       await context.close();
     }
     {

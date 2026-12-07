@@ -62,25 +62,34 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
     <header className={styles.header}><Link className={styles.wordmark} href="/">about-me</Link></header>
     <main className={styles.discoveryHome} aria-labelledby="discovery-heading">
       <h1 id="discovery-heading" className={styles.discoveryTitle}>독서노트에서 찾은 발견</h1>
-      {showBar && <div className={styles.summaryBar}>
+      {showBar && <div className={result ? styles.summaryBar + ' ' + styles.resultSummaryBar : styles.summaryBar}>
         <div className={styles.summaryText}>
-          {alert ? <p className={styles.summaryAlert} role="alert">{alert}</p>
-            : status ? <p>{status}</p> : null}
+          {alert && <p className={styles.summaryAlert} role="alert">{alert}</p>}
+          {result ? <div className={styles.analysisStatus}>
+            {isReading && reading ? <>
+              <p>{status}</p>
+              <button type="button" className={styles.summaryTextAction} disabled={reading.phase === 'cancelling'}
+                onClick={() => onCancel(reading.identifier)}>{reading.phase === 'cancelling' ? '취소하는 중' : '취소'}</button>
+            </> : <>
+              <p className={styles.lastAnalysis}>마지막 분석 {formatReadingTime(result.finishedAt)} · 노트 {result.notes.length}건</p>
+              {analysisBadge && <span className={styles.scopeBadge}>{analysisBadge}</span>}
+            </>}
+          </div> : !alert && status ? <p>{status}</p> : null}
           {result && !isReading && !alert && !startEnabled && startReason && <p className={styles.summaryReason}>{startReason}</p>}
         </div>
-        <div className={styles.summaryActions}>
-          {result && <Link className={styles.barLink + ' ' + styles.primaryLink} href="/ask">독서노트에 질문하기</Link>}
-          {result ? <div className={styles.analysisAction}>
-            <div className={styles.analysisActionRow}>
-              <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult
-                scopeChanged={changedScope} onStart={onStart} onCancel={onCancel} />
-              {analysisBadge && <span className={styles.scopeBadge}>{analysisBadge}</span>}
-            </div>
-            <p className={styles.lastAnalysis}>마지막 분석 {formatReadingTime(result.finishedAt)} · 노트 {result.notes.length}건</p>
-          </div> : isReading && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={false}
+        {result ? <div className={styles.resultActions}>
+          <Link className={styles.barLink + ' ' + styles.primaryLink} href="/ask">독서노트에 질문하기</Link>
+          <div className={styles.secondaryActions}>
+            {!isReading && <button type="button" className={styles.summaryTextAction} disabled={!startEnabled} onClick={onStart}>
+              <span aria-hidden="true">↻</span> 다시 분석
+            </button>}
+            <Link className={styles.summaryTextAction} href="/sources">독서노트 관리</Link>
+          </div>
+        </div> : <div className={styles.summaryActions}>
+          {isReading && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={false}
             onStart={onStart} onCancel={onCancel} />}
-          {(result || isReading) && <Link className={styles.barLink} href="/sources">독서노트 관리</Link>}
-        </div>
+          {isReading && <Link className={styles.barLink} href="/sources">독서노트 관리</Link>}
+        </div>}
         <p className={styles.screenReaderOnly} role="status">{alert ? '' : status}</p>
       </div>}
       {partial && <details className={styles.scopeNotice}>

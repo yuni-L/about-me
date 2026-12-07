@@ -5,6 +5,7 @@ import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprot
 import { readingExclusion } from './reading-contract';
 import type { Discovery, ReadingResult, ReadingStatus } from './reading-contract';
 import { loadConnections, preservePreviousReading, saveConnections, saveReading } from './session-storage';
+import { readsChosenView } from './source';
 import type { ConnectionSummary, NotionReturnPath, ReadingScope, Source } from './source';
 
 export const notionSessionCookie = 'about-me-notion-browser';
@@ -144,9 +145,11 @@ function visibleReading({ result, deniedSources }: { result: ReadingResult; deni
 
 // 연결 상태와 행 표시에 필요한 정보만 브라우저 응답에 담는다.
 export function summarizeSession(session?: NotionSession): ConnectionSummary {
-  const sources = session?.sources.map(({ identifier, address, title, state, kind, viewIdentifier, defaultView }) => {
-    const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier),
-      readsDefaultView: !viewIdentifier && Boolean(defaultView) };
+  const sources = session?.sources.map((stored) => {
+    const { identifier, address, title, state, kind, viewIdentifier, tableChoices, selectedViews } = stored;
+    const chosen = new Set(selectedViews?.map(({ databaseIdentifier }) => databaseIdentifier));
+    const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier), readsDefaultView: readsChosenView(stored),
+      tableChoices: tableChoices?.map((choice) => ({ title: choice.title, selected: chosen.has(choice.view.databaseIdentifier) })) };
     return { ...source, readingExclusion: readingExclusion(source) };
   }) ?? [];
   const deniedSources = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));

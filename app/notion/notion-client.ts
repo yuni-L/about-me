@@ -1,4 +1,3 @@
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs'; // 임시 진단
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { auth, UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
@@ -6,8 +5,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { NotionAuthorization, NotionSession } from './session';
-import { resultObject, readEmbeddedTableView, readSourceMetadata, sourceFailureState } from './source';
-import type { NotionReturnPath, Source } from './source';
+import { readEmbeddedTable, readSourceMetadata, sourceFailureState } from './source';
+import type { NotionReturnPath, Source, TableChoice } from './source';
 
 const notionOrigin = 'https://mcp.notion.com';
 const endpoint = new URL('/mcp', notionOrigin);
@@ -116,8 +115,10 @@ function resetSourceAccess(sources: Source[]) {
     source.state = 'pending';
     source.title = undefined;
     source.kind = undefined;
+    // 사용자가 고른 표는 남겨 두고, 다시 확인할 때 후보에 그 표가 있으면 선택을 유지한다.
     source.defaultView = undefined;
     source.defaultViewChecked = undefined;
+    source.tableChoices = undefined;
   }
 }
 
@@ -125,98 +126,6 @@ export function needsAuthorization(error: unknown) {
   return error instanceof UnauthorizedError
     || (error instanceof Error && ['InvalidGrantError', 'InvalidTokenError', 'InvalidClientError'].includes(error.constructor.name));
 }
-
-// ── 임시 진단(PR #12 실데이터 확인용, 확인 후 삭제) ──────────────────────────────
-// 페이지 접근 확인 응답의 구조만 남겨 /private/tmp/about-me-fetch-shape.json(0600)에 쓴다.
-// 태그·속성 이름과 개수, 주소의 스킴과 형태만 남기고 ID·제목·본문 글자는 모두 지운다.
-const diagnosticPath = '/private/tmp/about-me-fetch-shape.json';
-const identifierText = /[a-f\d]{8}-?[a-f\d]{4}-?[a-f\d]{4}-?[a-f\d]{4}-?[a-f\d]{12}/gi;
-
-function maskAddress(value: string) {
-  const scheme = value.match(/^\{*\s*([a-z][a-z\d+.-]*):\/\//i);
-  if (!scheme) return 'TEXT';
-  try {
-    const address = new URL(value.replace(/^\{+|\}+$/g, '').trim());
-    // collection://ID·view://ID처럼 ID가 호스트 자리에 오면 ID로 바꾸고, 하위 도메인(워크스페이스 이름)은 지운다.
-    const host = /^[a-f\d-]{32,36}$/i.test(address.hostname) ? 'ID' : address.hostname.split('.').slice(-2).join('.');
-    const path = address.pathname.split('/').filter(Boolean).map((part) => identifierText.test(part) ? (identifierText.lastIndex = 0, part.replace(/^.*?([a-f\d-]{32,36})$/i, 'SLUG-ID').replace(/^[a-f\d-]{32,36}$/i, 'ID')) : 'SEG');
-    const query = [...address.searchParams.keys()].map((key) => key + '=' + (identifierText.test(address.searchParams.get(key) ?? '') ? 'ID' : 'VAL'));
-    identifierText.lastIndex = 0;
-    const braces = value.trim().startsWith('{') ? '{{}}' : '';
-    return braces + scheme[1].toLowerCase() + '://' + (host ? host : '') + (path.length ? '/' + path.join('/') : '') + (query.length ? '?' + query.join('&') : '')
-      + (!host && address.pathname ? '' : '');
-  } catch {
-    return scheme[1].toLowerCase() + '://' + value.replace(/^\{*\s*[a-z][a-z\d+.-]*:\/\//i, '').replace(identifierText, 'ID').replace(/[^/:?=&{}]/g, '').slice(0, 40) + '(raw)';
-  }
-}
-
-// 본문 텍스트 안의 태그 구조: 태그별 개수와 속성 이름, 주소 속성의 형태, 맨 처음 80개 태그 순서, 본문에 맨몸으로 나온 주소 형태.
-function textShape(text: string) {
-  const tags: Record<string, { count: number; attributes: Record<string, string[]> }> = {};
-  const order: string[] = [];
-  for (const match of text.matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g)) {
-    const [, closing, name, rest] = match;
-    if (order.length < 80) order.push(closing + name);
-    if (closing) continue;
-    const tag = tags[name] ??= { count: 0, attributes: {} };
-    tag.count += 1;
-    for (const attribute of rest.matchAll(/([a-zA-Z_:][\w:.-]*)\s*=\s*"([^"]*)"/g)) {
-      const shapes = tag.attributes[attribute[1]] ??= [];
-      const shape = /^(?:true|false|\d+)$/.test(attribute[2]) ? attribute[2] : maskAddress(attribute[2]);
-      if (!shapes.includes(shape) && shapes.length < 6) shapes.push(shape);
-    }
-  }
-  const bareAddresses: Record<string, number> = {};
-  for (const address of text.matchAll(/(?:\{\{)?[a-z][a-z\d+.-]*:\/\/[^\s"'<>)]+/gi)) {
-    const shape = maskAddress(address[0]);
-    bareAddresses[shape] = (bareAddresses[shape] ?? 0) + 1;
-  }
-  return { length: text.length, lines: text.split('\n').length, tags, order, bareAddresses };
-}
-
-// JSON 값의 구조: 키 이름과 값의 종류만. 문자열은 주소면 형태, 본문이면 태그 구조, 그 밖에는 TEXT.
-function valueShape(value: unknown, depth = 0, key = ''): unknown {
-  if (depth > 6) return 'DEEP';
-  if (Array.isArray(value)) return { array: value.length, first: value.length ? valueShape(value[0], depth + 1) : undefined };
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, item]) => [name, valueShape(item, depth + 1, name)]));
-  }
-  if (typeof value === 'boolean' || typeof value === 'number') return value;
-  if (typeof value === 'string') {
-    // 종류 값(page·database 등)은 짧은 영문 소문자일 때만 남긴다.
-    if (key === 'type' && /^[a-z_-]{1,30}$/.test(value)) return value;
-    if (/<[a-zA-Z][\w-]*[\s>]/.test(value) || value.length > 200) return { text: textShape(value) };
-    return /^\{*\s*[a-z][a-z\d+.-]*:\/\//i.test(value) ? maskAddress(value) : 'TEXT';
-  }
-  return typeof value;
-}
-
-function resultShape(result: unknown) {
-  const envelope = resultObject(result) ?? {};
-  const content = Array.isArray(envelope.content) ? envelope.content : [];
-  return {
-    isError: Boolean(envelope.isError),
-    structuredContent: envelope.structuredContent === undefined ? undefined : valueShape(envelope.structuredContent),
-    content: content.map((item) => {
-      const entry = resultObject(item);
-      if (entry?.type !== 'text' || typeof entry.text !== 'string') return { type: entry?.type };
-      try { return { type: 'text', json: valueShape(JSON.parse(entry.text)) }; } catch { return { type: 'text', plain: textShape(entry.text) }; }
-    }),
-  };
-}
-
-function recordFetchShape(entry: { step: string; result: unknown }) {
-  // 저장소 테스트(가상 키)의 가상 응답이 실제 확인 결과와 섞이지 않게 기록하지 않는다.
-  if (process.env.ANTHROPIC_API_KEY === 'about-me-test-only') return;
-  try {
-    let records: unknown[] = [];
-    try { records = JSON.parse(readFileSync(diagnosticPath, 'utf8')); } catch { /* 첫 기록 */ }
-    records = [...(Array.isArray(records) ? records : []), { at: new Date().toISOString(), step: entry.step, shape: resultShape(entry.result) }].slice(-6);
-    writeFileSync(diagnosticPath, JSON.stringify(records, null, 2), { mode: 0o600 });
-    chmodSync(diagnosticPath, 0o600);
-  } catch { /* 진단 기록 실패는 접근 확인에 영향을 주지 않는다. */ }
-}
-// ── 임시 진단 끝 ──────────────────────────────────────────────────────────────
 
 // 응답이 요청한 소스와 일치할 때만 접근을 확인한다. 토큰 문제는 연결 전체를 처리하는 호출부에 전달한다.
 export async function checkSourceAccess({ client, source }: { client: Client; source: Source }) {
@@ -226,31 +135,46 @@ export async function checkSourceAccess({ client, source }: { client: Client; so
     source.state = toolResult.isError ? sourceFailureState(toolResult) : details ? 'readable' : 'error';
     source.title = details?.title;
     source.kind = details?.kind;
-    // 보기 주소가 아니면 읽을 보기를 찾아 기억한다. 표 주소는 그 표의 첫 번째 보기, 페이지는 그 안 첫 번째 표의 첫 번째 보기.
+    // 보기 주소가 아니면 읽을 보기를 찾아 기억한다. 표 주소는 그 표의 첫 번째 보기, 페이지는 그 안 표의 첫 번째 보기.
     // 찾지 못하면 '확인했지만 보기 없음'으로 남겨 분석에서 빠진다. 조회 자체가 실패하면(권한·한도·시간 초과) 확인하지 않은 것으로 두고
     // 접근 상태가 실패 이유를 알린다.
     const needsView = source.state === 'readable' && !source.viewIdentifier;
-    if (needsView && details?.kind === 'page') recordFetchShape({ step: 'page', result: toolResult }); // 임시 진단
+    const previousSelection = new Set(source.selectedViews?.map(({ databaseIdentifier }) => databaseIdentifier));
     let view = needsView ? details?.defaultView : undefined;
-    if (needsView && details?.embeddedTable) {
-      const tableResult = await client.callTool({ name: 'notion-fetch', arguments: { id: details.embeddedTable } }, undefined, { timeout: 12_000 });
+    const choices: TableChoice[] = [];
+    // 페이지 안 표는 본문 순서대로 다시 조회해 제목과 첫 번째 보기를 모은다(보기는 표 응답에만 있다).
+    for (const table of needsView ? details?.embeddedTables ?? [] : []) {
+      const tableResult = await client.callTool({ name: 'notion-fetch', arguments: { id: table } }, undefined, { timeout: 12_000 });
       if (tableResult.isError) {
         source.state = sourceFailureState(tableResult);
-        source.defaultView = undefined;
-        source.defaultViewChecked = undefined;
+        clearViews(source);
         return;
       }
-      recordFetchShape({ step: 'embedded-table', result: tableResult }); // 임시 진단
-      view = readEmbeddedTableView(tableResult);
+      const choice = readEmbeddedTable(tableResult);
+      if (choice) choices.push(choice);
     }
+    // 보기를 가진 표가 하나면 자동으로 고르고, 둘 이상이면 고를 후보로 두어 사용자가 고른 표만 읽는다.
+    // 다시 확인해도 지난번에 고른 표가 후보에 남아 있으면 그 선택을 유지한다.
+    if (choices.length === 1) view = choices[0].view;
     source.defaultView = view;
+    source.tableChoices = choices.length > 1 ? choices : undefined;
+    source.selectedViews = choices.length > 1
+      ? choices.filter(({ view: choice }) => previousSelection.has(choice.databaseIdentifier)).map(({ view: choice }) => choice)
+      : undefined;
     source.defaultViewChecked = needsView || undefined;
   } catch (error) {
     if (needsAuthorization(error)) throw error;
     source.state = sourceFailureState(error);
-    source.defaultView = undefined;
-    source.defaultViewChecked = undefined;
+    clearViews(source);
   }
+}
+
+// 확인하지 못한 주소는 찾아 둔 보기와 표 후보를 지워, 다음 확인에서 처음부터 찾게 한다.
+function clearViews(source: Source) {
+  source.defaultView = undefined;
+  source.defaultViewChecked = undefined;
+  source.tableChoices = undefined;
+  source.selectedViews = undefined;
 }
 
 // 기존 OAuth 연결을 재사용하며 취소하거나 작업이 끝나면 MCP 연결을 닫는다.

@@ -30,6 +30,7 @@ const resultIssueCopy: Partial<Record<ReadingIssue, string>> = {
   'body-incomplete': '일부 노트 본문을 끝까지 읽지 못했어요.',
   'rate-limited': 'Notion 요청 한도에 걸려 일부만 읽었어요.',
 };
+const tableChoiceCopy = { label: '읽을 표를 골라 주세요', guide: '이 주소에 표가 여러 개 있어요. 읽을 표를 골라 주세요.' };
 const notesCopy = {
   beforeReading: '노트를 찾는 중이에요',
   afterReading: (count: number) => '노트 ' + count + '개를 읽을 수 있어요',
@@ -226,7 +227,9 @@ function SourceRow({ source, name, duplicatePosition, busy, canRecover, exclusio
   exclusion?: ReadingIssue; readSource?: ReadingSource; onAction: (action: SourceAction) => void;
 }) {
   const isFailure = source.state === 'unavailable' || source.state === 'error';
-  const notFound = source.state === 'readable' && exclusion !== undefined && notFoundIssues.has(exclusion);
+  // 표가 여럿인 페이지는 사용자가 고르기 전까지 '노트를 찾지 못함'이 아니라 고를 차례로 보여준다.
+  const choosing = source.state === 'readable' && Boolean(source.tableChoices?.length) && !source.tableChoices?.some(({ selected }) => selected);
+  const notFound = !source.tableChoices?.length && source.state === 'readable' && exclusion !== undefined && notFoundIssues.has(exclusion);
   // 같은 표의 다른 보기 주소는 페이지 ID가 같으므로 보기 ID의 끝자리로 구분한다.
   const viewIdentifier = source.isViewLink ? new URLSearchParams(source.address.split('?')[1]).get('v') : null;
   const displayAddress = source.address.replace(/^https:\/\/www\.notion\.so\/[a-f\d]{28}([a-f\d]{4})(?:\?.*)?$/i, 'notion.so/…$1')
@@ -242,13 +245,16 @@ function SourceRow({ source, name, duplicatePosition, busy, canRecover, exclusio
       </p>
     </div>
     {/* 열 수는 있지만 노트를 찾지 못한 주소는 성공·경고가 아닌 중립 상태로 보여준다. */}
-    <span className={styles.sourceStatus} data-source-state={notFound ? 'excluded' : source.state}>
-      <StatusMark tone={notFound ? 'off' : source.state === 'readable' ? 'success' : isFailure ? 'warning' : 'pending'} />
-      <span>{notFound ? notesNotFound.label : sourceStates[source.state]}</span>
+    <span className={styles.sourceStatus} data-source-state={notFound ? 'excluded' : choosing ? 'pending' : source.state}>
+      <StatusMark tone={notFound ? 'off' : choosing ? 'pending' : source.state === 'readable' ? 'success' : isFailure ? 'warning' : 'pending'} />
+      <span>{notFound ? notesNotFound.label : choosing ? tableChoiceCopy.label : sourceStates[source.state]}</span>
     </span>
     {source.state === 'unavailable' && <p className={styles.reason}>현재 승인한 워크스페이스에서 열 수 없어요. Notion에서 주소와 접근 권한을 확인해 주세요.</p>}
     {source.state === 'error' && <p className={styles.reason}>Notion 응답에서 접근 여부를 확인하지 못했어요. 다시 확인해 주세요.</p>}
     <SourceReadingNote source={source} exclusion={exclusion} readSource={readSource} />
+    {source.state === 'readable' && source.tableChoices?.length ? <TableChooser key={source.tableChoices.map(({ selected }) => Number(selected)).join('')}
+      name={name} choices={source.tableChoices} busy={busy}
+      onSave={(tables) => onAction({ action: 'select-tables', identifier: source.identifier, tables })} /> : null}
     <div className={styles.actions}>
       {canRecover && isFailure && (source.state === 'unavailable'
         ? <button className={styles.recover} type="button" disabled={busy} aria-label={name + ' Notion 다시 승인' + actionContext} onClick={() => onAction({ action: 'reauthorize', identifier: source.identifier })}>Notion 다시 승인</button>
@@ -266,9 +272,30 @@ function sourceExclusion(source: SourceSummary): ReadingIssue | undefined {
 // 행 아래 한 줄: 노트를 찾지 못한 이유, 또는 읽을 수 있는 노트 수(분석 전에는 찾는 중).
 function SourceReadingNote({ source, exclusion, readSource }: { source: SourceSummary; exclusion?: ReadingIssue; readSource?: ReadingSource }) {
   if (source.state !== 'readable') return null;
+  if (source.tableChoices?.length && !source.tableChoices.some(({ selected }) => selected)) return <p className={styles.readingNote}>{tableChoiceCopy.guide}</p>;
   if (exclusion && notFoundIssues.has(exclusion)) return <p className={styles.readingNote}>{notesNotFound.guide}</p>;
   if (exclusion) return null;
   return <p className={styles.readingNote}>{readSource ? notesCopy.afterReading(readSource.listed) : notesCopy.beforeReading}</p>;
+}
+
+// 페이지 안 표가 여럿일 때 읽을 표를 고른다. 표 이름은 사용자가 지은 것이라 그대로 보여주고, 여러 개를 고를 수 있다.
+function TableChooser({ name, choices, busy, onSave }: {
+  name: string; choices: NonNullable<SourceSummary['tableChoices']>; busy: boolean; onSave: (tables: number[]) => void;
+}) {
+  const [checked, setChecked] = useState(() => choices.flatMap(({ selected }, index) => selected ? [index] : []));
+  const saved = choices.flatMap(({ selected }, index) => selected ? [index] : []);
+  const changed = checked.length !== saved.length || checked.some((index) => !saved.includes(index));
+  return <fieldset className={styles.tableChoices}>
+    <legend className={styles.screenReaderOnly}>{name} 읽을 표</legend>
+    {choices.map((choice, index) => <label key={index}>
+      <input type="checkbox" checked={checked.includes(index)} disabled={busy}
+        onChange={(event) => setChecked((current) => event.target.checked ? [...current, index].sort((left, right) => left - right) : current.filter((item) => item !== index))} />
+      {choice.title || '이름 없는 표 ' + (index + 1)}
+    </label>)}
+    <button type="button" disabled={busy || !checked.length || !changed} onClick={() => onSave(checked)}>
+      {saved.length ? '고른 표 바꾸기' : '이 표 읽기'}
+    </button>
+  </fieldset>;
 }
 
 // 분석을 시작할 수 없는 이유. 설정이 없으면 서버도 409로 거절하므로 같은 문구로 먼저 알린다.

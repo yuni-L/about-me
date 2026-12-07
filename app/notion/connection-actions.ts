@@ -106,6 +106,18 @@ export async function executeConnectionAction({ input, existingSession, origin }
     return { session };
   }
 
+  // 페이지 안 표가 여럿일 때 사용자가 고른 표만 읽도록 저장한다. 후보는 접근 확인 때 모아 두었으므로 Notion을 다시 부르지 않는다.
+  if (action === 'select-tables') {
+    const source = session.sources.find(({ identifier }) => identifier === sourceIdentifier);
+    if (!source?.tableChoices) return { session, status: 404, message: '현재 연결에서 해당 독서노트 주소를 찾을 수 없어요.' };
+    const choices = source.tableChoices;
+    const tables = Array.isArray(input.tables) ? input.tables : [];
+    const valid = tables.length > 0 && tables.every((index) => Number.isInteger(index) && index >= 0 && index < choices.length);
+    if (!valid || new Set(tables).size !== tables.length) return { session, status: 400, message: '읽을 표를 하나 이상 골라 주세요.' };
+    source.selectedViews = (tables as number[]).map((index) => choices[index].view);
+    return { session };
+  }
+
   // 승인 복귀나 대기 항목 확인에서는 아직 결과가 없는 소스만 조회한다.
   if (action === 'verify-pending' && session.tokens) {
     const pendingSources = session.sources.filter(({ state }) => state === 'pending');

@@ -4,6 +4,7 @@ import { withNotionClient } from './notion-client';
 import { readingActive, readingExclusion } from './reading-contract';
 import type { DiscoveryGenerator, ReadingStatus } from './reading-contract';
 import { readNotionNotes } from './reading-runtime';
+import { readsChosenView } from './source';
 import { persistCompletedReading, persistConnections, persistPreviousReading } from './session';
 import type { NotionSession } from './session';
 
@@ -64,7 +65,7 @@ async function performReading({ session, status, controller, generator }: {
 export function startReading({ session, generator }: { session: NotionSession; generator: DiscoveryGenerator }) {
   // 화면 요약·목록 읽기와 같은 기준: 탭 주소이거나 첫 번째 보기를 찾은 표 주소가 하나라도 있어야 시작한다.
   if (!session.tokens || !session.sources.some((source) => !readingExclusion({ ...source, isViewLink: Boolean(source.viewIdentifier),
-    readsDefaultView: !source.viewIdentifier && Boolean(source.defaultView) }))) {
+    readsDefaultView: readsChosenView(source) }))) {
     return { session, status: 409, message: '노트를 찾은 독서노트 주소를 먼저 추가해 주세요.' };
   }
   if (session.busy) return { session, status: 409, message: '진행 중인 확인이 끝난 뒤 다시 시도해 주세요.' };

@@ -16,7 +16,11 @@ export type Source = {
   defaultView?: SourceView;
   // 표 전체 주소의 보기를 확인했는지. 확인했는데 보기가 없으면 다시 조회하지 않고 '탭 주소 필요'로 둔다.
   defaultViewChecked?: boolean;
+  // 페이지 안에 표가 2개 이상이면 자동으로 고르지 않는다. 표마다 제목과 첫 번째 보기를 후보로 두고, 사용자가 고른 표만 읽는다.
+  tableChoices?: TableChoice[];
+  selectedViews?: SourceView[];
 };
+export type TableChoice = { title?: string; view: SourceView };
 // databaseIdentifier: 페이지 안에 들어 있는 표를 읽을 때 그 표 자체의 ID. 없으면 소스 주소의 표를 읽는다.
 export type SourceView = { identifier: string; name?: string; databaseIdentifier?: string };
 
@@ -95,7 +99,7 @@ export function readSourceMetadata({ result, source }: { result: unknown; source
       kind,
       // 표 응답에서는 첫 번째 보기를, 페이지 응답에서는 페이지 안에 들어 있는 첫 번째 표를 찾는다.
       defaultView: kind === 'page' ? undefined : firstView(document),
-      embeddedTable: kind === 'page' ? embeddedTable(document) : undefined,
+      embeddedTables: kind === 'page' ? embeddedTables(document) : undefined,
     } as const;
   }
 }
@@ -139,26 +143,32 @@ function viewFromBlocks(text: string): SourceView | undefined {
   }
 }
 
-// 페이지 응답 본문에서 그 안에 들어 있는 첫 번째 표를 다시 조회할 주소로 찾는다.
-// 공식 문서에 적힌 데이터 소스 주소(collection://ID)와, <database> 블록의 Notion 주소 중 본문에서 먼저 나오는 것을 쓴다.
-function embeddedTable(document: Record<string, unknown>) {
-  if (typeof document.text !== 'string') return;
-  const dataSource = document.text.match(/collection:\/\/([a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})/i);
-  const databaseBlock = document.text.match(/<database\b[^>]*\burl="\{*([^"}]+)\}*"/i);
-  const database = databaseBlock ? parseSource(databaseBlock[1]) : undefined;
-  const candidates = [
-    dataSource && { index: dataSource.index ?? 0, address: 'collection://' + dataSource[1] },
-    database && databaseBlock && { index: databaseBlock.index ?? 0, address: database.address },
-  ].filter((candidate): candidate is { index: number; address: string } => Boolean(candidate));
-  return candidates.sort((left, right) => left.index - right.index)[0]?.address;
+// 페이지 응답 본문에서 그 안에 들어 있는 표를 다시 조회할 주소로, 본문 순서대로 최대 3개 찾는다.
+// 실제 응답은 <database url="https://…/p/…" inline="true" data-source-url="collection://…"> 블록이다.
+// 보기(view://)는 표(데이터베이스) 응답에만 나오므로 표 주소(url)를 쓰고, 표 주소가 없을 때만 데이터 소스 주소를 쓴다.
+export const maximumEmbeddedTables = 5;
+function embeddedTables(document: Record<string, unknown>) {
+  if (typeof document.text !== 'string') return [];
+  const tables: string[] = [];
+  for (const block of document.text.matchAll(/<database\b([^>]*)>/gi)) {
+    const attribute = (name: string) => block[1].match(new RegExp('(?:^|\\s)' + name + '="\\{*([^"}]+)\\}*"', 'i'))?.[1];
+    const database = parseSource(attribute('url'));
+    const dataSource = attribute('data-source-url')?.match(/^collection:\/\/([a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i);
+    const address = database?.address ?? (dataSource ? 'collection://' + dataSource[1] : undefined);
+    if (address && !tables.includes(address)) tables.push(address);
+    if (tables.length === maximumEmbeddedTables) break;
+  }
+  return tables;
 }
 
-// 페이지 안 표를 다시 조회한 응답에서 첫 번째 보기와 그 표 자체의 ID를 찾는다. 표 ID를 모르면 보기 주소를 만들 수 없어 쓰지 않는다.
-export function readEmbeddedTableView(result: unknown): SourceView | undefined {
+// 페이지 안 표를 다시 조회한 응답에서 표 제목, 첫 번째 보기와 그 표 자체의 ID를 찾는다. 표 ID를 모르면 보기 주소를 만들 수 없어 쓰지 않는다.
+export function readEmbeddedTable(result: unknown): TableChoice | undefined {
   for (const document of readToolPayloads(result)) {
     const view = firstView(document);
     const databaseIdentifier = parseSource(document.url)?.pageIdentifier;
-    if (view && databaseIdentifier) return { ...view, databaseIdentifier };
+    if (!view || !databaseIdentifier) continue;
+    const title = typeof document.title === 'string' && document.title.trim() ? document.title.trim().slice(0, 160) : undefined;
+    return { title, view: { ...view, databaseIdentifier } };
   }
 }
 
@@ -168,16 +178,33 @@ function jsonString(raw?: string) {
   try { return JSON.parse('"' + raw + '"') as string; } catch { return undefined; }
 }
 
-// 표 전체 주소를 첫 번째 보기 주소로 바꾼다. 목록 읽기는 기존 보기(view) 방식을 그대로 쓴다.
-export function sourceViewAddress(source: Pick<Source, 'address' | 'pageIdentifier' | 'viewIdentifier' | 'defaultView'>) {
-  if (source.viewIdentifier || !source.defaultView) return source.address;
-  const address = new URL('/' + (source.defaultView.databaseIdentifier ?? source.pageIdentifier), 'https://www.notion.so');
-  address.searchParams.set('v', source.defaultView.identifier);
-  return address.href;
+type ViewSource = Pick<Source, 'address' | 'pageIdentifier' | 'viewIdentifier' | 'defaultView' | 'selectedViews'>;
+
+// 보기 주소가 아닌 소스가 읽을 보기를 갖고 있는지: 표의 첫 번째 보기, 또는 사용자가 고른 표들의 보기.
+export function readsChosenView(source: Pick<Source, 'viewIdentifier' | 'defaultView' | 'selectedViews'>) {
+  return !source.viewIdentifier && Boolean(source.defaultView || source.selectedViews?.length);
 }
 
-export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier' | 'defaultView'> & {
+// 소스가 읽을 보기 주소 목록. 목록 읽기는 이 주소들로 기존 보기(view) 방식을 그대로 쓴다.
+export function sourceViewAddresses(source: ViewSource) {
+  if (source.viewIdentifier) return [source.address];
+  const views = source.selectedViews?.length ? source.selectedViews : source.defaultView ? [source.defaultView] : [];
+  return views.map((view) => {
+    const address = new URL('/' + (view.databaseIdentifier ?? source.pageIdentifier), 'https://www.notion.so');
+    address.searchParams.set('v', view.identifier);
+    return address.href;
+  });
+}
+
+// 표 주소 하나가 읽을 보기 주소(첫 번째 것). 보기가 없으면 원래 주소.
+export function sourceViewAddress(source: ViewSource) {
+  return sourceViewAddresses(source)[0] ?? source.address;
+}
+
+export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier' | 'defaultView' | 'tableChoices' | 'selectedViews'> & {
   isViewLink: boolean; readsDefaultView?: boolean; readingExclusion?: ReadingIssue;
+  // 고를 표 목록. 화면에는 제목과 선택 여부만 보내고 표·보기 ID는 보내지 않는다.
+  tableChoices?: Array<{ title?: string; selected: boolean }>;
 };
 export type ReadingScope = { added: number; removed: number; removedSourceIdentifiers: string[]; analyzedSourceCount: number };
 export type ConnectionSummary = {
@@ -200,7 +227,8 @@ export type ConnectionAction =
   | { action: 'reauthorize'; identifier: string; returnPath?: NotionReturnPath }
   | { action: 'connect'; returnPath?: NotionReturnPath }
   | { action: 'cancel-reading'; identifier: string }
-  | { action: 'verify-pending' | 'start-reading' };
+  | { action: 'verify-pending' | 'start-reading' }
+  | { action: 'select-tables'; identifier: string; tables: number[] };
 
 export type ConnectionResponse = ConnectionSummary & {
   message?: string;

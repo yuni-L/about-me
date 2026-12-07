@@ -96,6 +96,10 @@ export async function runHomeSuite({ browser, report, server }) {
         title: '가상 표', readsDefaultView: true });
       summary.sources.push({ identifier: 'not-found', address: 'https://www.notion.so/' + 'f'.repeat(32), state: 'readable', isViewLink: false, kind: 'page',
         title: '노트 없는 주소', readingExclusion: 'page-list-unverified' });
+      // 표가 여럿인 페이지: 고르기 전
+      summary.sources.push({ identifier: 'choose', address: 'https://www.notion.so/' + '9'.repeat(32), state: 'readable', isViewLink: false, kind: 'page',
+        title: '표가 여럿인 주소', readingExclusion: 'page-list-unverified',
+        tableChoices: [{ title: '가상 표 하나', selected: false }, { title: '가상 표 둘', selected: false }, { title: '가상 표 셋', selected: false }] });
       const { context, page } = await openWithSummary({ browser, origin, view, path: '/sources', summary });
       const text = await page.evaluate(() => document.querySelector('main').innerText + document.querySelector('header').innerText);
       check("[/sources] 제목 '연결한 독서노트', 입력 라벨 '독서노트 주소', 화면에 '소스' 없음",
@@ -108,6 +112,25 @@ export async function runHomeSuite({ browser, report, server }) {
         && tableRows.some((row) => row.includes('독서 기록') && row.includes('노트 3개를 읽을 수 있어요'))
         && tableRows.some((row) => row.includes('노트 없는 주소') && row.includes('노트를 찾지 못했어요') && row.includes('이 주소에서 독서노트 목록을 찾지 못했어요. 노트가 모여 있는 표를 열고 그 주소를 넣어 주세요.')),
         JSON.stringify(tableRows).slice(0, 400));
+      const chooseRow = page.locator('li', { hasText: '표가 여럿인 주소' });
+      const chooseText = await chooseRow.innerText();
+      check("[/sources 표 고르기] 고르기 전 '읽을 표를 골라 주세요'와 표 제목 목록, '노트를 찾지 못했어요' 아님",
+        chooseText.includes('읽을 표를 골라 주세요') && ['가상 표 하나', '가상 표 둘', '가상 표 셋'].every((title) => chooseText.includes(title)) && !chooseText.includes('노트를 찾지 못했어요'), chooseText);
+      const posted = [];
+      await context.route('**/api/notion', (route) => {
+        if (route.request().method() === 'POST') posted.push(route.request().postDataJSON());
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(summary) });
+      });
+      const saveButton = chooseRow.getByRole('button', { name: '이 표 읽기' });
+      const disabledBefore = await saveButton.isDisabled();
+      await chooseRow.getByLabel('가상 표 하나').check();
+      await chooseRow.getByLabel('가상 표 셋').check();
+      await saveButton.click();
+      await page.waitForTimeout(300);
+      const boxes = await chooseRow.locator('label').evaluateAll((labels) => labels.map((label) => Math.round(label.getBoundingClientRect().height)));
+      check('[/sources 표 고르기] 여러 개 골라 저장하면 고른 순서대로 요청, 고르기 전 저장 버튼 잠김, 항목 44px 이상',
+        disabledBefore && JSON.stringify(posted) === JSON.stringify([{ action: 'select-tables', identifier: 'choose', tables: [0, 2] }]) && boxes.every((height) => height >= 44),
+        JSON.stringify({ posted, boxes }));
       await context.close();
     }
   }

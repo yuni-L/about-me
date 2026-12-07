@@ -22,7 +22,8 @@ export type Source = {
 };
 export type TableChoice = { title?: string; view: SourceView };
 // databaseIdentifier: 페이지 안에 들어 있는 표를 읽을 때 그 표 자체의 ID. 없으면 소스 주소의 표를 읽는다.
-export type SourceView = { identifier: string; name?: string; databaseIdentifier?: string };
+// tableTitle: 그 표의 제목(사용자가 지은 이름). 어떤 표를 읽는지 행 안내에 보여준다.
+export type SourceView = { identifier: string; name?: string; databaseIdentifier?: string; tableTitle?: string };
 
 const identifierPattern = /^(?:[a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
 const notionSourceKinds = new Map<string, NonNullable<Source['kind']>>([
@@ -168,7 +169,7 @@ export function readEmbeddedTable(result: unknown): TableChoice | undefined {
     const databaseIdentifier = parseSource(document.url)?.pageIdentifier;
     if (!view || !databaseIdentifier) continue;
     const title = typeof document.title === 'string' && document.title.trim() ? document.title.trim().slice(0, 160) : undefined;
-    return { title, view: { ...view, databaseIdentifier } };
+    return { title, view: { ...view, databaseIdentifier, tableTitle: title } };
   }
 }
 
@@ -205,6 +206,8 @@ export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier' | '
   isViewLink: boolean; readsDefaultView?: boolean; readingExclusion?: ReadingIssue;
   // 고를 표 목록. 화면에는 제목과 선택 여부만 보내고 표·보기 ID는 보내지 않는다.
   tableChoices?: Array<{ title?: string; selected: boolean }>;
+  // 페이지 안에서 고르거나 자동으로 정한, 지금 읽는 표들의 제목.
+  readingTables?: string[];
 };
 export type ReadingScope = { added: number; removed: number; removedSourceIdentifiers: string[]; analyzedSourceCount: number };
 export type ConnectionSummary = {

@@ -77,6 +77,14 @@ export function getSession({ identifier, origin }: { identifier?: string; origin
   return session;
 }
 
+// 페이지 안 표를 읽는 소스가 지금 읽는 표들의 제목. 고른 표가 있으면 그 표들, 없으면 자동으로 정한 표 하나.
+function readingTableTitles({ viewIdentifier, defaultView, selectedViews }: Source) {
+  if (viewIdentifier) return;
+  const views = selectedViews?.length ? selectedViews : defaultView?.databaseIdentifier ? [defaultView] : [];
+  const titles = views.flatMap(({ tableTitle }) => tableTitle ? [tableTitle] : []);
+  return titles.length ? titles : undefined;
+}
+
 // 읽을 보기를 확인하기 전에 접근만 확인된 주소(이 기능 이전 저장값)는 대기로 돌린다.
 // 화면은 대기 주소를 받으면 바로 확인을 요청하므로, 서버를 다시 시작하지 않아도 다음 요약 때 한 번 다시 확인한다.
 // 마지막 분석에서 이미 노트를 내준 주소는 읽을 수 있다는 게 확인됐으므로 그대로 둔다(대기로 돌리면 질문이 잠시 막힌다).
@@ -149,7 +157,8 @@ export function summarizeSession(session?: NotionSession): ConnectionSummary {
     const { identifier, address, title, state, kind, viewIdentifier, tableChoices, selectedViews } = stored;
     const chosen = new Set(selectedViews?.map(({ databaseIdentifier }) => databaseIdentifier));
     const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier), readsDefaultView: readsChosenView(stored),
-      tableChoices: tableChoices?.map((choice) => ({ title: choice.title, selected: chosen.has(choice.view.databaseIdentifier) })) };
+      tableChoices: tableChoices?.map((choice) => ({ title: choice.title, selected: chosen.has(choice.view.databaseIdentifier) })),
+      readingTables: readingTableTitles(stored) };
     return { ...source, readingExclusion: readingExclusion(source) };
   }) ?? [];
   const deniedSources = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));

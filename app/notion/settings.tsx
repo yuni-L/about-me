@@ -32,7 +32,8 @@ const resultIssueCopy: Partial<Record<ReadingIssue, string>> = {
 };
 const tableChoiceCopy = { label: '읽을 표를 골라 주세요', guide: '이 주소에 표가 여러 개 있어요. 읽을 표를 골라 주세요.' };
 const notesCopy = {
-  beforeReading: '노트를 찾는 중이에요',
+  // 읽을 수 있고 아직 분석 전인 상태. 진행 중처럼 읽히지 않게 다음 행동(분석)을 함께 쓴다.
+  beforeReading: '분석할 준비가 됐어요. 분석하면 노트를 읽어요.',
   afterReading: (count: number) => '노트 ' + count + '개를 읽을 수 있어요',
 };
 const analysisSetupRequired = '분석 설정이 필요해요';
@@ -275,7 +276,9 @@ function SourceReadingNote({ source, exclusion, readSource }: { source: SourceSu
   if (source.tableChoices?.length && !source.tableChoices.some(({ selected }) => selected)) return <p className={styles.readingNote}>{tableChoiceCopy.guide}</p>;
   if (exclusion && notFoundIssues.has(exclusion)) return <p className={styles.readingNote}>{notesNotFound.guide}</p>;
   if (exclusion) return null;
-  return <p className={styles.readingNote}>{readSource ? notesCopy.afterReading(readSource.listed) : notesCopy.beforeReading}</p>;
+  // 페이지 안 표를 골랐거나 자동으로 정했으면 어떤 표인지 앞에 붙인다.
+  const tables = source.readingTables?.length ? source.readingTables.map((title) => '「' + title + '」').join(', ') + ' · ' : '';
+  return <p className={styles.readingNote}>{tables + (readSource ? notesCopy.afterReading(readSource.listed) : notesCopy.beforeReading)}</p>;
 }
 
 // 페이지 안 표가 여럿일 때 읽을 표를 고른다. 표 이름은 사용자가 지은 것이라 그대로 보여주고, 여러 개를 고를 수 있다.

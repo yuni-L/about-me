@@ -11,7 +11,7 @@ import { parseSource } from './source';
 
 const sessionIdentifier = z.uuid();
 const sourceView = z.object({ identifier: z.string().regex(/^[a-f\d]{32}$/), name: z.string().max(160).optional(),
-  databaseIdentifier: z.string().regex(/^[a-f\d]{32}$/).optional() });
+  databaseIdentifier: z.string().regex(/^[a-f\d]{32}$/).optional(), tableTitle: z.string().max(160).optional() });
 const sourceSchema = z.object({
   identifier: sessionIdentifier, address: z.string(), state: z.enum(['pending', 'readable', 'unavailable', 'error']),
   title: z.string().max(160).optional(), kind: z.enum(['page', 'database', 'data-source', 'view']).optional(),

@@ -187,7 +187,10 @@ test('페이지 안 표가 하나면 그 표 주소(데이터 소스가 아니�
   assert.deepEqual([source.defaultView.identifier, source.defaultView.databaseIdentifier], [viewIds[0], tableIds[0]]);
   assert.equal(source.tableChoices, undefined);
   assert.equal(sourceViewAddress(source), 'https://www.notion.so/' + tableIds[0] + '?v=' + viewIds[0]);
-  assert.equal(summarizeSession({ sources: [source], tokens: {} }).sources[0].readingExclusion, undefined);
+  const [summary] = summarizeSession({ sources: [source], tokens: {} }).sources;
+  assert.equal(summary.readingExclusion, undefined);
+  // 자동으로 정한 표의 제목을 행 안내용으로 보낸다.
+  assert.deepEqual(summary.readingTables, ['가상 표 1']);
 });
 
 test('페이지 안 표가 여럿이면 자동으로 고르지 않고 표 제목 후보를 두며, 고르기 전에는 읽지 않는다', async () => {
@@ -213,6 +216,7 @@ test('사용자가 고른 표만 저장하고, 고른 표들의 보기를 차례
   const saved = await executeConnectionAction({ input: { action: 'select-tables', identifier: source.identifier, tables: [0, 2] }, existingSession: session, origin: 'http://127.0.0.1:3000' });
   assert.equal(saved.status, undefined);
   assert.deepEqual(summarizeSession(session).sources[0].tableChoices.map(({ selected }) => selected), [true, false, true]);
+  assert.deepEqual(summarizeSession(session).sources[0].readingTables, ['가상 표 1', '가상 표 3']);
   assert.equal(summarizeSession(session).sources[0].readingExclusion, undefined);
 
   const queried = [];

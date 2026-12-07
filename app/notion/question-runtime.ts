@@ -4,12 +4,11 @@ import { withNotionClient } from './notion-client';
 import { addUsage, maximumQuestionNotes } from './question-contract';
 import type { AnswerView, AskEvent, QuestionCandidate, QuestionGenerator } from './question-contract';
 import type { AnalysisUsage, Discovery, ReadNote, ReadingResult } from './reading-contract';
+import { readingFindings } from './reading-contract';
 import { readQuestionNotes } from './reading-runtime';
 import { persistConnections, runSessionWork } from './session';
 import type { NotionSession } from './session';
 import { discoveryScope, questionScope } from './discovery-scope';
-
-export { questionScope };
 
 // 브라우저 저장값을 같은 분석·접근 범위에서만 복원한다. 원래 식별자는 화면에 보내지 않는다.
 export function questionStorageScope({ result, session }: { result: ReadingResult; session: NotionSession }) {
@@ -73,7 +72,7 @@ export async function runQuestion({ session, result, question, discoveryId, sign
         return;
       }
       // 이어 묻기는 해당 발견만 검색 단서로 사용한다. 후보에 없는 모델 응답은 아래에서 다시 버린다.
-      const findings = result.findings ?? (result.finding ? [result.finding] : []);
+      const findings = readingFindings(result);
       const candidates = questionCandidates({ scope, findings, focusedFinding: discovery?.finding });
       const selection = await generator.selectNotes({ question, candidates, signal });
       usage = selection.usage;

@@ -34,7 +34,7 @@ export type ReadingResult = {
   listed: number;
   notes: ReadNote[];
   sources: ReadingSource[];
-  finding?: ReadingFinding;
+  finding?: Discovery;
   findings?: Discovery[];
   bodyReport?: BodyReadingReport;
   usage?: AnalysisUsage;
@@ -43,7 +43,10 @@ export type ReadingResult = {
 export type AnalysisUsage = { inputTokens: number; outputTokens: number };
 export type DiscoveryEvidence = { noteId: string; quote?: string; date?: string };
 export type Discovery = { discoveryId?: string; title: string; kind: 'interest' | 'shift'; summary: string; evidence: DiscoveryEvidence[] };
-export type ReadingFinding = Discovery;
+// 이전 파일의 단일 발견과 현재 파일의 발견 목록을 같은 방식으로 읽는다.
+export function readingFindings(result: ReadingResult): Discovery[] {
+  return result.findings ?? (result.finding ? [result.finding] : []);
+}
 
 export type ReadingStatus = {
   identifier: string;

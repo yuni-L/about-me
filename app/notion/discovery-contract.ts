@@ -1,5 +1,6 @@
 import type { AnswerView } from './question-contract';
 import type { ConnectionSummary } from './source';
+import { readingFindings } from './reading-contract';
 
 export const discoveryIdPattern = /^[a-f0-9]{32}$/;
 export type DiscoveryActions = { followUp: boolean; compare: boolean; noteCount: number; evidenceCount: number };
@@ -12,7 +13,7 @@ export function discoveryContext(summary: ConnectionSummary | undefined, discove
   const result = summary?.latestReading;
   const actions = summary?.discoveryActions?.[discoveryId];
   if (!result || !actions?.followUp) return;
-  const findings = result.findings ?? (result.finding ? [result.finding] : []);
+  const findings = readingFindings(result);
   const finding = findings.find((item) => item.discoveryId === discoveryId);
   if (finding) return { discoveryId, title: finding.title, noteCount: actions.noteCount };
 }

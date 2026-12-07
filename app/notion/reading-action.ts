@@ -11,6 +11,7 @@ import type { NotionSession } from './session';
 const runtime = globalThis as typeof globalThis & { aboutMeReadingRuns?: Map<string, AbortController> };
 const controllers = runtime.aboutMeReadingRuns ??= new Map<string, AbortController>();
 
+// 목록·본문을 읽고 생성 결과까지 검증한 뒤에만 마지막 성공 결과를 바꾼다.
 async function performReading({ session, status, controller, generator }: {
   session: NotionSession; status: ReadingStatus; controller: AbortController; generator: DiscoveryGenerator;
 }) {

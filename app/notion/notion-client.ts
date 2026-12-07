@@ -120,21 +120,25 @@ function resetSourceAccess(sources: Source[]) {
     source.title = undefined;
     source.kind = undefined;
     // 사용자가 고른 표는 남겨 두고, 다시 확인할 때 후보에 그 표가 있으면 선택을 유지한다.
-    source.defaultView = undefined;
-    source.defaultViewChecked = undefined;
-    source.tableChoices = undefined;
+    clearViews({ source, keepSelected: true });
   }
 }
 
+// SDK의 재승인이 필요한 오류만 연결 갱신 경로로 보낸다.
 export function needsAuthorization(error: unknown) {
   return error instanceof UnauthorizedError
     || (error instanceof Error && ['InvalidGrantError', 'InvalidTokenError', 'InvalidClientError'].includes(error.constructor.name));
 }
 
+// 원본 주소와 그 페이지가 참조하는 표를 같은 공식 도구와 제한 시간으로 조회한다.
+function fetchSource({ client, address }: { client: Client; address: string }) {
+  return client.callTool({ name: 'notion-fetch', arguments: { id: address } }, undefined, { timeout: 12_000 });
+}
+
 // 응답이 요청한 소스와 일치할 때만 접근을 확인한다. 토큰 문제는 연결 전체를 처리하는 호출부에 전달한다.
 export async function checkSourceAccess({ client, source }: { client: Client; source: Source }) {
   try {
-    const toolResult = await client.callTool({ name: 'notion-fetch', arguments: { id: source.address } }, undefined, { timeout: 12_000 });
+    const toolResult = await fetchSource({ client, address: source.address });
     const details = toolResult.isError ? undefined : readSourceMetadata({ result: toolResult, source });
     source.state = toolResult.isError ? sourceFailureState(toolResult) : details ? 'readable' : 'error';
     source.title = details?.title;
@@ -148,10 +152,10 @@ export async function checkSourceAccess({ client, source }: { client: Client; so
     const choices: TableChoice[] = [];
     // 페이지 안 표는 본문 순서대로 다시 조회해 제목과 첫 번째 보기를 모은다(보기는 표 응답에만 있다).
     for (const table of needsView ? details?.embeddedTables ?? [] : []) {
-      const tableResult = await client.callTool({ name: 'notion-fetch', arguments: { id: table } }, undefined, { timeout: 12_000 });
+      const tableResult = await fetchSource({ client, address: table });
       if (tableResult.isError) {
         source.state = sourceFailureState(tableResult);
-        clearViews(source);
+        clearViews({ source });
         return;
       }
       const choice = readEmbeddedTable(tableResult);
@@ -169,16 +173,16 @@ export async function checkSourceAccess({ client, source }: { client: Client; so
   } catch (error) {
     if (needsAuthorization(error)) throw error;
     source.state = sourceFailureState(error);
-    clearViews(source);
+    clearViews({ source });
   }
 }
 
 // 확인하지 못한 주소는 찾아 둔 보기와 표 후보를 지워, 다음 확인에서 처음부터 찾게 한다.
-function clearViews(source: Source) {
+function clearViews({ source, keepSelected = false }: { source: Source; keepSelected?: boolean }) {
   source.defaultView = undefined;
   source.defaultViewChecked = undefined;
   source.tableChoices = undefined;
-  source.selectedViews = undefined;
+  if (!keepSelected) source.selectedViews = undefined;
 }
 
 // 기존 OAuth 연결을 재사용하며 취소하거나 작업이 끝나면 MCP 연결을 닫는다.

@@ -12,7 +12,7 @@ const hooks = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { parseSource, readSourceMetadata, sourceViewAddress } = require('../app/notion/source.ts');
+const { parseSource, readSourceMetadata, sourceViewAddresses } = require('../app/notion/source.ts');
 const { readingExclusion } = require('../app/notion/reading-contract.ts');
 const { readNotionNotes } = require('../app/notion/reading-runtime.ts');
 const { requestViewCheck, summarizeSession } = require('../app/notion/session.ts');
@@ -71,7 +71,7 @@ test('연결 요약은 보기를 찾았는지만 보내고 보기 ID·이름은 
 
 test('목록 읽기는 표 주소 대신 첫 번째 보기 주소로 기존 보기 방식 조회를 한다', async () => {
   const source = { ...tableSource(), kind: 'database', defaultView: { identifier: firstViewId, name: '독서 기록' } };
-  assert.equal(sourceViewAddress(source), 'https://www.notion.so/' + tableId + '?v=' + firstViewId);
+  assert.equal(sourceViewAddresses(source)[0], 'https://www.notion.so/' + tableId + '?v=' + firstViewId);
   const queries = [];
   const client = {
     listTools: async () => ({ tools: [{ name: 'notion-query-data-sources', inputSchema: { properties: { data: { type: 'object' } } } }] }),
@@ -186,7 +186,7 @@ test('페이지 안 표가 하나면 그 표 주소(데이터 소스가 아니�
   assert.deepEqual(calls, [source.address, 'https://www.notion.so/' + tableIds[0]]);
   assert.deepEqual([source.defaultView.identifier, source.defaultView.databaseIdentifier], [viewIds[0], tableIds[0]]);
   assert.equal(source.tableChoices, undefined);
-  assert.equal(sourceViewAddress(source), 'https://www.notion.so/' + tableIds[0] + '?v=' + viewIds[0]);
+  assert.equal(sourceViewAddresses(source)[0], 'https://www.notion.so/' + tableIds[0] + '?v=' + viewIds[0]);
   const [summary] = summarizeSession({ sources: [source], tokens: {} }).sources;
   assert.equal(summary.readingExclusion, undefined);
   // 자동으로 정한 표의 제목을 행 안내용으로 보낸다.

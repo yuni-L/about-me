@@ -3,10 +3,11 @@
 import { newContext, viewports } from './support/browser.mjs';
 import { homeSummary } from './support/fixtures.mjs';
 
-async function openWithSummary({ browser, origin, view, path, summary }) {
+async function openWithSummary({ browser, origin, view, path, summary, now }) {
   const context = await newContext({ browser, origin, view });
   await context.route('**/api/notion', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(summary) }));
   const page = await context.newPage();
+  if (now) await page.clock.setFixedTime(now);
   await page.goto(origin + path);
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(300);
@@ -93,14 +94,23 @@ export async function runHomeSuite({ browser, report, server }) {
         JSON.stringify(geometry).slice(0, 240));
       await context.close();
     }
-    for (const latestScope of [{ added: 2, removed: 1 }, { added: 0, removed: 1 }]) {
+    const now = new Date('2026-12-08T00:30:00+09:00');
+    const exactWeek = '2026-12-01T00:30:00+09:00';
+    for (const { finishedAt, latestScope, expected, label } of [
+      { finishedAt: '2026-12-01T01:30:00+09:00', label: '6일 23시간에는 배지 없음' },
+      { finishedAt: exactWeek, expected: '분석한 지 7일', label: '정확히 7일에는 오래된 분석 배지' },
+      { finishedAt: exactWeek, latestScope: { added: 2, removed: 1 }, expected: '새 주소 2개', label: '오래된 분석보다 새 주소 배지가 우선' },
+      { finishedAt: exactWeek, latestScope: { added: 0, removed: 1 }, expected: '주소 변경', label: '오래된 분석보다 삭제 배지가 우선' },
+    ]) {
       const summary = homeSummary();
-      summary.latestScope = { ...latestScope, removedSourceIdentifiers: [], analyzedSourceCount: 1 };
-      const { context, page } = await openWithSummary({ browser, origin, view, path: '/', summary });
-      const badge = page.locator('[class*=scopeBadge]');
-      check('[홈 범위 배지] ' + (latestScope.added ? '새 주소 2개' : '주소 변경'),
-        (await badge.innerText()) === (latestScope.added ? '새 주소 2개' : '주소 변경')
-        && await page.getByRole('button', { name: '새 범위로 분석하기' }).count() === 1);
+      summary.latestReading.finishedAt = finishedAt;
+      if (latestScope) summary.latestScope = { ...latestScope, removedSourceIdentifiers: [], analyzedSourceCount: 1 };
+      const { context, page } = await openWithSummary({ browser, origin, view, path: '/', summary, now });
+      const badges = await page.locator('[class*=scopeBadge]').allTextContents();
+      const action = latestScope ? '새 범위로 분석하기' : '다시 분석';
+      check('[홈 분석 배지] ' + label,
+        JSON.stringify(badges) === JSON.stringify(expected ? [expected] : [])
+        && await page.getByRole('button', { name: action, exact: true }).count() === 1, JSON.stringify(badges));
       await context.close();
     }
     {

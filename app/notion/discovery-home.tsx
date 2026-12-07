@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { Discovery, DiscoveryEvidence, ReadingIssue, ReadingResult, ReadingStatus } from './reading-contract';
 import type { ConnectionSummary } from './source';
 import type { DiscoveryActions } from './discovery-contract';
-import { formatDate, formatReadingTime } from './format';
+import { formatDate, formatReadingTime, formatStaleReadingBadge } from './format';
 import { ReadingButton, scopeChanged, useReadingControls } from './reading-controls';
 import type { ResultScope } from './reading-controls';
 import { Timeline } from './timeline';
@@ -53,6 +53,11 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
   const discoveries = result ? discoveriesOf(result) : [];
   // 결과가 없을 때는 진행 중이거나 첫 실패·취소 메시지가 있을 때만 요약 바 자리를 쓴다.
   const showBar = Boolean(result || isReading || alert);
+  const changedScope = scopeChanged(scope);
+  // 주소 변경은 재분석이 필요한 더 구체적인 이유이므로 배지 하나만 표시한다.
+  const analysisBadge = changedScope
+    ? scope && scope.added > 0 ? '새 주소 ' + scope.added + '개' : '주소 변경'
+    : result && !isReading ? formatStaleReadingBadge(result.finishedAt) : undefined;
   return <div className={styles.settingsHome}>
     <header className={styles.header}><Link className={styles.wordmark} href="/">about-me</Link></header>
     <main className={styles.discoveryHome} aria-labelledby="discovery-heading">
@@ -68,10 +73,8 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
           {result ? <div className={styles.analysisAction}>
             <div className={styles.analysisActionRow}>
               <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult
-                scopeChanged={scopeChanged(scope)} onStart={onStart} onCancel={onCancel} />
-              {scopeChanged(scope) && <span className={styles.scopeBadge}>
-                {scope && scope.added > 0 ? '새 주소 ' + scope.added + '개' : '주소 변경'}
-              </span>}
+                scopeChanged={changedScope} onStart={onStart} onCancel={onCancel} />
+              {analysisBadge && <span className={styles.scopeBadge}>{analysisBadge}</span>}
             </div>
             <p className={styles.lastAnalysis}>마지막 분석 {formatReadingTime(result.finishedAt)} · 노트 {result.notes.length}건</p>
           </div> : isReading && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={false}

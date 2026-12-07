@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { discoveryIdPattern } from './discovery-contract';
 import type { DiscoveryActions } from './discovery-contract';
 import type { Discovery, ReadNote, ReadingResult } from './reading-contract';
+import { readingFindings } from './reading-contract';
 import type { NotionSession } from './session';
 import { parseSource } from './source';
 
@@ -35,7 +36,7 @@ export function discoveryScope({ result, session, discoveryId }: {
   result: ReadingResult; session: NotionSession; discoveryId: string;
 }) {
   if (!discoveryIdPattern.test(discoveryId)) return;
-  const finding = (result.findings ?? (result.finding ? [result.finding] : [])).find((item) => item.discoveryId === discoveryId);
+  const finding = readingFindings(result).find((item) => item.discoveryId === discoveryId);
   if (!finding) return;
   const scope = evidenceScope({ finding, scope: questionScope({ result, session }) });
   if (scope.size) return { finding, scope };
@@ -62,7 +63,7 @@ export function comparisonPair({ finding, scope }: { finding: Discovery; scope: 
 // 홈 카드의 동작 가능 여부는 쓰이는 노트와 같은 기준으로 판단한다.
 export function discoveryActions({ result, session }: { result: ReadingResult; session: NotionSession }) {
   const scope = questionScope({ result, session });
-  const findings = result.findings ?? (result.finding ? [result.finding] : []);
+  const findings = readingFindings(result);
   const visibleNotes = new Set(result.notes.map(({ identifier }) => identifier));
   const actions: Record<string, DiscoveryActions> = {};
   for (const finding of findings) {

@@ -198,10 +198,6 @@ export function sourceViewAddresses(source: ViewSource) {
 }
 
 // 표 주소 하나가 읽을 보기 주소(첫 번째 것). 보기가 없으면 원래 주소.
-export function sourceViewAddress(source: ViewSource) {
-  return sourceViewAddresses(source)[0] ?? source.address;
-}
-
 export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier' | 'defaultView' | 'tableChoices' | 'selectedViews'> & {
   isViewLink: boolean; readsDefaultView?: boolean; readingExclusion?: ReadingIssue;
   // 고를 표 목록. 화면에는 제목과 선택 여부만 보내고 표·보기 ID는 보내지 않는다.

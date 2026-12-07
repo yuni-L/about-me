@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { NextRequest } = require('next/server');
-const { questionScope, questionNoteKeys, questionStorageScope, runQuestion } = require('../app/notion/question-runtime.ts');
+const { questionScope } = require('../app/notion/discovery-scope.ts');
+const { questionNoteKeys, questionStorageScope, runQuestion } = require('../app/notion/question-runtime.ts');
 const { readQuestionNotes } = require('../app/notion/reading-runtime.ts');
 const { createSession, notionSessionCookie } = require('../app/notion/session.ts');
 const { POST } = require('../app/api/notion/ask/route.ts');

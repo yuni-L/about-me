@@ -42,7 +42,7 @@ export type ReadingResult = {
 
 export type AnalysisUsage = { inputTokens: number; outputTokens: number };
 export type DiscoveryEvidence = { noteId: string; quote?: string; date?: string };
-export type Discovery = { title: string; kind: 'interest' | 'shift'; summary: string; evidence: DiscoveryEvidence[] };
+export type Discovery = { discoveryId?: string; title: string; kind: 'interest' | 'shift'; summary: string; evidence: DiscoveryEvidence[] };
 export type ReadingFinding = Discovery;
 
 export type ReadingStatus = {

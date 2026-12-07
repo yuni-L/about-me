@@ -430,6 +430,24 @@
 .timelineBody { display: grid; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
 .timeline q, .findingEvidence q { color: var(--ink); line-height: 1.7; overflow-wrap: anywhere; }
 .timeline a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 700; }
+/* 시점에서 날짜와 짧은 인용만 먼저 보여주고, 링크는 펼친 내용에 둔다. */
+.timelineDetails { min-width: 0; }
+.timelineDetails summary { display: flex; align-items: center; min-height: 44px; gap: 8px; cursor: pointer; list-style: none; }
+.timelineDetails summary::-webkit-details-marker { display: none; }
+.timelineDetails summary .findingDate { flex: none; white-space: nowrap; }
+.timelineDetails summary::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 2px;
+  border-right: 1px solid var(--sub);
+  border-bottom: 1px solid var(--sub);
+  transform: rotate(45deg);
+}
+.timelineDetails[open] summary::after { transform: rotate(225deg); }
+.timelinePreview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timelineExpanded { display: grid; gap: .25rem; }
 @media (min-width: 761px) and (max-width: 980px) {
   .discoveryHome { padding-inline: 32px; }
   .discoveryGrid { gap: 36px; }

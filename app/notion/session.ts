@@ -1,3 +1,4 @@
+import { discoveryActions, withDiscoveryIdentifiers } from './discovery-scope';
 import { createHash, randomUUID } from 'node:crypto';
 import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
@@ -61,8 +62,9 @@ export function persistPreviousReading(session: NotionSession) {
 export function persistCompletedReading({ session, latest }: { session: NotionSession; latest: ReadingResult }) {
   if (session.expiresAt <= Date.now() || !session.tokens) throw new Error('Reading session expired');
   persistConnections();
-  saveReading({ session, latest, activeIdentifiers: activeSessionIdentifiers() });
-  session.latestReading = latest;
+  const identified = withDiscoveryIdentifiers(latest);
+  saveReading({ session, latest: identified, activeIdentifiers: activeSessionIdentifiers() });
+  session.latestReading = identified;
 }
 
 // 만료 세션을 정리하고 세션을 시작한 앱 주소와 요청 출처가 일치하는지 확인한다.
@@ -149,7 +151,7 @@ export function summarizeSession(session?: NotionSession): ConnectionSummary {
   }) ?? [];
   const deniedSources = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));
   const stored = session?.tokens ? session.latestReading : undefined;
-  const latestReading = stored ? visibleReading({ result: stored, deniedSources }) : undefined;
+  const latestReading = stored ? visibleReading({ result: withDiscoveryIdentifiers(stored), deniedSources }) : undefined;
   // 자동 토큰 갱신과 재분석에는 유지하고, 브라우저 세션이나 자격 증명이 바뀌면 새 저장 키를 쓴다.
   // 주소 수와 무관하게 토큰·세션 만료만 본다. 주소를 모두 지워도 연결이 살아 있으면 질문 기록을 지우지 않는다.
   const questionStorage = session?.tokens && session.expiresAt > Date.now()
@@ -163,6 +165,7 @@ export function summarizeSession(session?: NotionSession): ConnectionSummary {
     sources,
     reading: session?.reading,
     latestReading,
+    discoveryActions: latestReading && session ? discoveryActions({ result: latestReading, session }) : undefined,
     latestScope: stored && session ? latestReadingScope({ result: stored, sources: session.sources }) : undefined,
     questionStorage,
   };

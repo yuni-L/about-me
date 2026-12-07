@@ -1,3 +1,4 @@
+import type { DiscoveryActions } from './discovery-contract';
 import type { ReadingIssue, ReadingResult, ReadingStatus } from './reading-contract';
 
 export const maximumSources = 20;
@@ -187,6 +188,7 @@ export type ConnectionSummary = {
   reading?: ReadingStatus;
   latestReading?: ReadingResult;
   latestScope?: ReadingScope;
+  discoveryActions?: Record<string, DiscoveryActions>;
   questionStorage?: { identity: string; expiresAt: number } | null;
 };
 

@@ -1,3 +1,4 @@
+import { discoveryIdPattern } from './discovery-contract';
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -26,6 +27,7 @@ const storedConnections = z.object({ version: z.literal(1), sessions: z.array(st
 const usage = z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() });
 const failureCounts = z.record(z.string(), z.number().int().nonnegative());
 const finding = z.object({
+  discoveryId: z.string().regex(discoveryIdPattern).optional(),
   title: z.string(), kind: z.enum(['interest', 'shift']), summary: z.string(),
   evidence: z.array(z.object({ noteId: z.string(), quote: z.string().optional(), date: z.string().optional() })),
 });

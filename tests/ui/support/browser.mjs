@@ -34,7 +34,7 @@ const askShim = `(() => {
   window.fetch = (input, init) => {
     const url = typeof input === 'string' ? input : input.url;
     if (!url.endsWith('/api/notion/ask')) return original(input, init);
-    window.__asks.push({ body: init?.body, headers: init?.headers });
+    window.__asks.push({ url, body: init?.body, headers: init?.headers });
     const plan = window.__plan;
     if (plan.status) return Promise.resolve(new Response(JSON.stringify(plan.json), { status: plan.status, headers: { 'content-type': 'application/json' } }));
     const encoder = new TextEncoder();
@@ -72,10 +72,10 @@ export async function useSession({ context, origin, session }) {
   if (session) await context.addCookies([{ name: notionSessionCookieName, value: session.cookie, url: origin }]);
 }
 
-export async function openAsk({ context, origin, plan = [] }) {
+export async function openAsk({ context, origin, base = '', plan = [] }) {
   const page = await context.newPage();
   await page.addInitScript((value) => { window.__plan = value; }, plan);
-  await page.goto(origin + '/ask');
+  await page.goto(origin + base + '/ask');
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(300);
   return page;

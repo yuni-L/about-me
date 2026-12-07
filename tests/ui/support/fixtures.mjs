@@ -8,14 +8,14 @@ const pageAddress = (identifier) => 'https://www.notion.so/' + identifier;
 export const noteIds = { early: hex('a'), middle: hex('c'), late: hex('b'), outside: hex('d') };
 
 // 서버 상태 폴더에 넣을 가상 브라우저 세션. 토큰 자리는 형식만 맞춘 가짜 문자열이다.
-function virtualSession({ identifier, credentialRevision, sourceIdentifier, origin, withReading }) {
+function virtualSession({ identifier, credentialRevision, sourceIdentifier, origin, basePath, withReading }) {
   const source = {
     identifier: sourceIdentifier, state: 'readable', kind: 'view', title: '가상 독서 기록',
     address: pageAddress(hex('e')) + '?v=' + hex('f'),
   };
   const connection = {
     identifier, credentialRevision, reconnect: false, sources: [source],
-    callbackAddress: origin + '/api/notion/callback', expiresAt: Date.now() + 60 * 60 * 1000,
+    callbackAddress: origin + basePath + '/api/notion/callback', expiresAt: Date.now() + 60 * 60 * 1000,
     tokens: { access_token: 'virtual-token-not-real', token_type: 'bearer' },
   };
   if (!withReading) return { connection };
@@ -30,14 +30,15 @@ function virtualSession({ identifier, credentialRevision, sourceIdentifier, orig
 }
 
 // 세션 세 개: 질문할 수 있는 연결 둘(서로 다른 계정 역할)과 분석 결과가 없는 연결 하나.
-export function virtualState(origin) {
+// basePath: 앱을 하위 경로(예: /about-me)에 띄울 때 그 접두어. 세션의 승인 콜백 주소도 그 아래여야 서버가 복원한다.
+export function virtualState(origin, basePath = '') {
   const sessions = {
     first: virtualSession({ identifier: '11111111-1111-4111-8111-111111111111', credentialRevision: '11111111-2222-4111-8111-111111111111',
-      sourceIdentifier: '11111111-3333-4111-8111-111111111111', origin, withReading: true }),
+      sourceIdentifier: '11111111-3333-4111-8111-111111111111', origin, basePath, withReading: true }),
     second: virtualSession({ identifier: '22222222-1111-4222-8222-222222222222', credentialRevision: '22222222-2222-4222-8222-222222222222',
-      sourceIdentifier: '22222222-3333-4222-8222-222222222222', origin, withReading: true }),
+      sourceIdentifier: '22222222-3333-4222-8222-222222222222', origin, basePath, withReading: true }),
     noResult: virtualSession({ identifier: '33333333-1111-4333-8333-333333333333', credentialRevision: '33333333-2222-4333-8333-333333333333',
-      sourceIdentifier: '33333333-3333-4333-8333-333333333333', origin, withReading: false }),
+      sourceIdentifier: '33333333-3333-4333-8333-333333333333', origin, basePath, withReading: false }),
   };
   const all = Object.values(sessions);
   return {

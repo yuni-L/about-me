@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { appOrigin, isSecureOrigin } from './public-access';
 import { getSession, legacyNotionSessionCookie, notionSessionCookie, summarizeSession } from './session';
+import { cookiePath } from './base-path';
 
 export const privateHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 
@@ -35,7 +36,7 @@ export function sessionResponse({ session, message, authorizationAddress, status
   if (writeCookie && session) {
     response.cookies.set(notionSessionCookie, session.identifier, {
       // 공개 https 주소로 열었으면 쿠키도 https에서만 보낸다.
-      httpOnly: true, secure: isSecureOrigin(origin), sameSite: 'lax', maxAge: Math.max(0, Math.ceil((session.expiresAt - Date.now()) / 1000)), path: '/',
+      httpOnly: true, secure: isSecureOrigin(origin), sameSite: 'lax', maxAge: Math.max(0, Math.ceil((session.expiresAt - Date.now()) / 1000)), path: cookiePath(),
     });
   }
   return response;

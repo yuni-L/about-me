@@ -16,7 +16,7 @@ async function addConnectionSource({ address, existingSession, origin }: {
   origin: string;
 }) {
   const source = parseSource(address);
-  if (!source) return { session: existingSession, status: 400, message: '페이지나 데이터베이스의 Notion 링크를 입력해 주세요.' };
+  if (!source) return { session: existingSession, status: 400, message: '독서노트가 모여 있는 Notion 주소를 입력해 주세요.' };
   const session = existingSession ?? createSession(origin);
   if (!session) return { status: 503, message: sessionCapacityMessage };
 

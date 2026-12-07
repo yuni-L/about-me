@@ -69,7 +69,20 @@ export function persistCompletedReading({ session, latest }: { session: NotionSe
 export function getSession({ identifier, origin }: { identifier?: string; origin: string }) {
   pruneSessions();
   const session = identifier ? sessions.get(identifier) : undefined;
-  return session?.callbackAddress.origin === origin && session.expiresAt > Date.now() ? session : undefined;
+  if (session?.callbackAddress.origin !== origin || session.expiresAt <= Date.now()) return;
+  requestViewCheck(session);
+  return session;
+}
+
+// 읽을 보기를 확인하기 전에 접근만 확인된 주소(이 기능 이전 저장값)는 대기로 돌린다.
+// 화면은 대기 주소를 받으면 바로 확인을 요청하므로, 서버를 다시 시작하지 않아도 다음 요약 때 한 번 다시 확인한다.
+// 마지막 분석에서 이미 노트를 내준 주소는 읽을 수 있다는 게 확인됐으므로 그대로 둔다(대기로 돌리면 질문이 잠시 막힌다).
+export function requestViewCheck(session: Pick<NotionSession, 'busy' | 'sources' | 'latestReading'>) {
+  if (session.busy) return;
+  const contributed = new Set(session.latestReading?.notes.flatMap(({ sourceIdentifiers }) => sourceIdentifiers));
+  for (const source of session.sources) {
+    if (source.state === 'readable' && !source.viewIdentifier && !source.defaultViewChecked && !contributed.has(source.identifier)) source.state = 'pending';
+  }
 }
 
 export function createSession(origin: string) {
@@ -131,7 +144,7 @@ function visibleReading({ result, deniedSources }: { result: ReadingResult; deni
 export function summarizeSession(session?: NotionSession): ConnectionSummary {
   const sources = session?.sources.map(({ identifier, address, title, state, kind, viewIdentifier, defaultView }) => {
     const source = { identifier, address, title, state, kind, isViewLink: Boolean(viewIdentifier),
-      readsDefaultView: !viewIdentifier && Boolean(defaultView), defaultViewName: viewIdentifier ? undefined : defaultView?.name };
+      readsDefaultView: !viewIdentifier && Boolean(defaultView) };
     return { ...source, readingExclusion: readingExclusion(source) };
   }) ?? [];
   const deniedSources = new Set(sources.filter(({ state }) => state === 'unavailable').map(({ identifier }) => identifier));

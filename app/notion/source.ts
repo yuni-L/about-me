@@ -16,7 +16,8 @@ export type Source = {
   // 표 전체 주소의 보기를 확인했는지. 확인했는데 보기가 없으면 다시 조회하지 않고 '탭 주소 필요'로 둔다.
   defaultViewChecked?: boolean;
 };
-export type SourceView = { identifier: string; name?: string };
+// databaseIdentifier: 페이지 안에 들어 있는 표를 읽을 때 그 표 자체의 ID. 없으면 소스 주소의 표를 읽는다.
+export type SourceView = { identifier: string; name?: string; databaseIdentifier?: string };
 
 const identifierPattern = /^(?:[a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
 const notionSourceKinds = new Map<string, NonNullable<Source['kind']>>([
@@ -91,8 +92,9 @@ export function readSourceMetadata({ result, source }: { result: unknown; source
     return {
       title: typeof document.title === 'string' ? document.title.trim().slice(0, 160) : undefined,
       kind,
-      // 일반 페이지가 아닌 표 응답에서만 첫 번째 보기를 찾는다.
+      // 표 응답에서는 첫 번째 보기를, 페이지 응답에서는 페이지 안에 들어 있는 첫 번째 표를 찾는다.
       defaultView: kind === 'page' ? undefined : firstView(document),
+      embeddedTable: kind === 'page' ? embeddedTable(document) : undefined,
     } as const;
   }
 }
@@ -118,13 +120,44 @@ function firstView(document: Record<string, unknown>): SourceView | undefined {
     if (view) return view;
   }
   if (typeof document.text !== 'string') return;
+  const blockView = viewFromBlocks(document.text);
+  if (blockView) return blockView;
+  // 블록 모양이 다르더라도, 표 응답에 나오는 view:// 주소(공식 문서에 적힌 형식)를 순서대로 찾는다.
+  const identifier = normalizedIdentifier(document.text.match(/view:\/\/([a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})/i)?.[1] ?? '');
+  return identifier ? { identifier } : undefined;
+}
+
+function viewFromBlocks(text: string): SourceView | undefined {
   // 닫는 태그가 없는 블록은 다음 <view> 앞이나 본문 끝까지를 한 블록으로 본다.
-  for (const block of document.text.matchAll(/<view\b([^>]*)>([\s\S]*?)(?:<\/view>|(?=<view\b)|$)/gi)) {
+  for (const block of text.matchAll(/<view\b([^>]*)>([\s\S]*?)(?:<\/view>|(?=<view\b)|$)/gi)) {
     const [, attributes, inner] = block;
     const identifier = normalizedIdentifier(attributes.match(viewIdentifierPattern)?.[1] ?? '');
     if (!identifier) continue;
     const name = attributes.match(/\bname="([^"]+)"/)?.[1] ?? jsonString(inner.match(/"name"\s*:\s*"((?:[^"\\]|\\.)*)"/)?.[1]);
     return { identifier, name: name?.trim() ? name.trim().slice(0, 160) : undefined };
+  }
+}
+
+// 페이지 응답 본문에서 그 안에 들어 있는 첫 번째 표를 다시 조회할 주소로 찾는다.
+// 공식 문서에 적힌 데이터 소스 주소(collection://ID)와, <database> 블록의 Notion 주소 중 본문에서 먼저 나오는 것을 쓴다.
+function embeddedTable(document: Record<string, unknown>) {
+  if (typeof document.text !== 'string') return;
+  const dataSource = document.text.match(/collection:\/\/([a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})/i);
+  const databaseBlock = document.text.match(/<database\b[^>]*\burl="\{*([^"}]+)\}*"/i);
+  const database = databaseBlock ? parseSource(databaseBlock[1]) : undefined;
+  const candidates = [
+    dataSource && { index: dataSource.index ?? 0, address: 'collection://' + dataSource[1] },
+    database && databaseBlock && { index: databaseBlock.index ?? 0, address: database.address },
+  ].filter((candidate): candidate is { index: number; address: string } => Boolean(candidate));
+  return candidates.sort((left, right) => left.index - right.index)[0]?.address;
+}
+
+// 페이지 안 표를 다시 조회한 응답에서 첫 번째 보기와 그 표 자체의 ID를 찾는다. 표 ID를 모르면 보기 주소를 만들 수 없어 쓰지 않는다.
+export function readEmbeddedTableView(result: unknown): SourceView | undefined {
+  for (const document of readToolPayloads(result)) {
+    const view = firstView(document);
+    const databaseIdentifier = parseSource(document.url)?.pageIdentifier;
+    if (view && databaseIdentifier) return { ...view, databaseIdentifier };
   }
 }
 
@@ -137,13 +170,13 @@ function jsonString(raw?: string) {
 // 표 전체 주소를 첫 번째 보기 주소로 바꾼다. 목록 읽기는 기존 보기(view) 방식을 그대로 쓴다.
 export function sourceViewAddress(source: Pick<Source, 'address' | 'pageIdentifier' | 'viewIdentifier' | 'defaultView'>) {
   if (source.viewIdentifier || !source.defaultView) return source.address;
-  const address = new URL('/' + source.pageIdentifier, 'https://www.notion.so');
+  const address = new URL('/' + (source.defaultView.databaseIdentifier ?? source.pageIdentifier), 'https://www.notion.so');
   address.searchParams.set('v', source.defaultView.identifier);
   return address.href;
 }
 
 export type SourceSummary = Omit<Source, 'pageIdentifier' | 'viewIdentifier' | 'defaultView'> & {
-  isViewLink: boolean; readsDefaultView?: boolean; defaultViewName?: string; readingExclusion?: ReadingIssue;
+  isViewLink: boolean; readsDefaultView?: boolean; readingExclusion?: ReadingIssue;
 };
 export type ReadingScope = { added: number; removed: number; removedSourceIdentifiers: string[]; analyzedSourceCount: number };
 export type ConnectionSummary = {

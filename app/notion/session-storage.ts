@@ -13,7 +13,8 @@ const sourceSchema = z.object({
   identifier: sessionIdentifier, address: z.string(), state: z.enum(['pending', 'readable', 'unavailable', 'error']),
   title: z.string().max(160).optional(), kind: z.enum(['page', 'database', 'data-source', 'view']).optional(),
   // 표 전체 주소에서 찾은 첫 번째 보기. 다시 시작해도 같은 보기로 읽도록 함께 보관한다.
-  defaultView: z.object({ identifier: z.string().regex(/^[a-f\d]{32}$/), name: z.string().max(160).optional() }).optional(),
+  defaultView: z.object({ identifier: z.string().regex(/^[a-f\d]{32}$/), name: z.string().max(160).optional(),
+    databaseIdentifier: z.string().regex(/^[a-f\d]{32}$/).optional() }).optional(),
   defaultViewChecked: z.boolean().optional(),
 });
 const storedConnection = z.object({
@@ -153,9 +154,7 @@ export function loadConnections(): NotionSession[] {
     const sources = entry.sources.flatMap((source) => {
       const canonical = parseSource(source.address);
       if (!canonical) return [];
-      // 보기 확인 전에 접근만 확인된 표 전체 주소는 대기로 되돌려, 복원 후 첫 확인에서 첫 번째 보기를 찾게 한다.
-      const needsViewCheck = source.state === 'readable' && !canonical.viewIdentifier && source.kind !== 'page' && !source.defaultViewChecked;
-      return [{ ...source, ...canonical, ...(needsViewCheck ? { state: 'pending' as const } : {}) }];
+      return [{ ...source, ...canonical }];
     });
     const result = results.get(entry.identifier);
     const matchingResult = result && result.credentialRevision === entry.credentialRevision && entry.tokens ? result.latest : undefined;

@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { NotionAuthorization, NotionSession } from './session';
-import { readSourceMetadata, sourceFailureState } from './source';
+import { readEmbeddedTableView, readSourceMetadata, sourceFailureState } from './source';
 import type { NotionReturnPath, Source } from './source';
 
 const notionOrigin = 'https://mcp.notion.com';
@@ -133,11 +133,23 @@ export async function checkSourceAccess({ client, source }: { client: Client; so
     source.state = toolResult.isError ? sourceFailureState(toolResult) : details ? 'readable' : 'error';
     source.title = details?.title;
     source.kind = details?.kind;
-    // 표 전체 주소면 첫 번째 보기를 기억해 그 보기로 읽는다. 찾지 못하면 '확인했지만 탭 없음'으로 남겨 기존처럼 분석에서 빠진다.
-    // 조회 자체가 실패하면(권한·한도·시간 초과) 보기 확인을 하지 않은 것으로 두고, 접근 상태가 실패 이유를 알린다.
-    const tableAddress = source.state === 'readable' && !source.viewIdentifier && details?.kind !== 'page';
-    source.defaultView = tableAddress ? details?.defaultView : undefined;
-    source.defaultViewChecked = tableAddress || undefined;
+    // 보기 주소가 아니면 읽을 보기를 찾아 기억한다. 표 주소는 그 표의 첫 번째 보기, 페이지는 그 안 첫 번째 표의 첫 번째 보기.
+    // 찾지 못하면 '확인했지만 보기 없음'으로 남겨 분석에서 빠진다. 조회 자체가 실패하면(권한·한도·시간 초과) 확인하지 않은 것으로 두고
+    // 접근 상태가 실패 이유를 알린다.
+    const needsView = source.state === 'readable' && !source.viewIdentifier;
+    let view = needsView ? details?.defaultView : undefined;
+    if (needsView && details?.embeddedTable) {
+      const tableResult = await client.callTool({ name: 'notion-fetch', arguments: { id: details.embeddedTable } }, undefined, { timeout: 12_000 });
+      if (tableResult.isError) {
+        source.state = sourceFailureState(tableResult);
+        source.defaultView = undefined;
+        source.defaultViewChecked = undefined;
+        return;
+      }
+      view = readEmbeddedTableView(tableResult);
+    }
+    source.defaultView = view;
+    source.defaultViewChecked = needsView || undefined;
   } catch (error) {
     if (needsAuthorization(error)) throw error;
     source.state = sourceFailureState(error);

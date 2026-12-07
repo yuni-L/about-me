@@ -84,7 +84,7 @@ export const fullPlan = (answer = comparisonAnswer) => [
 
 // 홈·독서노트 관리 화면이 받는 연결 요약(/api/notion 응답) 가상 데이터.
 export function homeSummary() {
-  const tab = { identifier: 'tab', address: pageAddress(hex('a')) + '?v=' + hex('b'), state: 'readable', isViewLink: true, title: '독서 기록 탭', kind: 'database' };
+  const tab = { identifier: 'tab', address: pageAddress(hex('a')) + '?v=' + hex('b'), state: 'readable', isViewLink: true, title: '독서 기록', kind: 'database' };
   const page = { identifier: 'page', address: pageAddress(hex('c')), state: 'readable', isViewLink: false, kind: 'page' };
   const notes = ['2021-05-01', '2023-03-02', '2025-11-20'].map((date, index) => ({
     identifier: 'n' + index, address: pageAddress(String(index).repeat(32)), date, dateEvidence: 'property', sourceIdentifiers: ['tab'],

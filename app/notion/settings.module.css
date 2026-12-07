@@ -491,10 +491,33 @@
 .summaryReason { color: var(--sub); font-size: .875rem; }
 .summaryActions { display: flex; flex-wrap: wrap; gap: 10px; }
 .summaryBar .summaryActions { align-items: flex-start; }
-.analysisAction { display: grid; justify-items: start; gap: 4px; }
-.analysisActionRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.resultSummaryBar { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.analysisStatus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .lastAnalysis { margin: 0; color: var(--sub); font-size: .8125rem; }
-.scopeBadge { padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--sub); font-size: .75rem; }
+.scopeBadge { padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--sub); font-size: .75rem; white-space: nowrap; }
+.resultActions, .secondaryActions { display: flex; align-items: center; gap: 4px; }
+.resultActions { gap: 10px; }
+.resultActions > a { white-space: nowrap; }
+.summaryTextAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: .875rem;
+  text-align: center;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+.summaryTextAction:hover:not(:disabled) { text-decoration: underline; }
+.summaryTextAction:disabled { cursor: default; opacity: .62; }
 .barButton,
 .barLink {
   display: inline-flex;
@@ -531,6 +554,11 @@
   .summaryActions { width: 100%; }
   /* 버튼 글자가 여러 줄로 접히지 않도록 최소 폭을 두고, 좁으면 다음 줄로 넘긴다. */
   .summaryActions > * { flex: 1 1 auto; min-width: 9em; }
+  .resultSummaryBar, .resultActions { grid-template-columns: minmax(0, 1fr); }
+  .resultActions { display: grid; gap: 2px; }
+  .secondaryActions { justify-content: center; gap: 0; }
+  .secondaryActions button + a { position: relative; margin-inline-start: 10px; }
+  .secondaryActions button + a::before { content: '·'; position: absolute; inset-inline-start: -7px; }
 }
 
 /* 자유 질문 화면 */

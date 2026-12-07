@@ -49,12 +49,17 @@ export async function runHomeSuite({ browser, report, server }) {
     {
       const { context, page } = await openWithSummary({ browser, origin, view, path: '/', summary: homeSummary() });
       const text = await page.evaluate(() => document.body.innerText);
+      const lastAnalysis = page.locator('[class*=lastAnalysis]');
+      const expectedTime = /마지막 분석 \d{4}\.\d{2}\.\d{2} (오전|오후) \d{1,2}:\d{2} · 노트 3건/;
+      check('[홈 마지막 분석] 버튼 아래 날짜·서울 시각·노트 수가 한 번 표시됨',
+        await lastAnalysis.count() === 1 && expectedTime.test(await lastAnalysis.innerText())
+        && (await lastAnalysis.boundingBox()).y > (await page.getByRole('button', { name: '다시 분석' }).boundingBox()).y);
       check("[홈] '독서노트 관리' 링크, 화면에 '소스' 없음", (await page.getByRole('link', { name: '독서노트 관리' }).count()) === 1 && !text.includes('소스'), text.match(/.{0,10}소스.{0,10}/)?.[0]);
 
       // 요약 바 버튼: 300~1280px 어디서나 글자 한 줄, 가운데, 44px 이상, 가로 넘침 없음
       for (const width of [...new Set([view.viewport.width, view.mobile ? 300 : 1024])]) {
         await page.setViewportSize({ width, height: view.viewport.height });
-        const buttons = await page.evaluate(() => [...document.querySelectorAll('[class*=summaryActions] > *')].map((element) => {
+        const buttons = await page.evaluate(() => [...document.querySelectorAll('[class*=summaryActions] button, [class*=summaryActions] a')].map((element) => {
           const range = document.createRange();
           range.selectNodeContents(element);
           return { lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
@@ -86,6 +91,16 @@ export async function runHomeSuite({ browser, report, server }) {
       check('[생각의 흐름] ' + (view.mobile ? '세로' : '가로') + ' 선 한 줄 위 표식 3개·그림자와 테두리 없음',
         horizontal === !view.mobile && geometry.marks.length === 3 && onLine && geometry.marks.every((mark) => mark.shadow === 'none') && geometry.borders.every((width) => width === '0px'),
         JSON.stringify(geometry).slice(0, 240));
+      await context.close();
+    }
+    for (const latestScope of [{ added: 2, removed: 1 }, { added: 0, removed: 1 }]) {
+      const summary = homeSummary();
+      summary.latestScope = { ...latestScope, removedSourceIdentifiers: [], analyzedSourceCount: 1 };
+      const { context, page } = await openWithSummary({ browser, origin, view, path: '/', summary });
+      const badge = page.locator('[class*=scopeBadge]');
+      check('[홈 범위 배지] ' + (latestScope.added ? '새 주소 2개' : '주소 변경'),
+        (await badge.innerText()) === (latestScope.added ? '새 주소 2개' : '주소 변경')
+        && await page.getByRole('button', { name: '새 범위로 분석하기' }).count() === 1);
       await context.close();
     }
     {

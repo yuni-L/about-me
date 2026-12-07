@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { Discovery, DiscoveryEvidence, ReadingIssue, ReadingResult, ReadingStatus } from './reading-contract';
 import type { ConnectionSummary } from './source';
 import type { DiscoveryActions } from './discovery-contract';
-import { formatDate, formatMonthDay } from './format';
+import { formatDate, formatReadingTime } from './format';
 import { ReadingButton, scopeChanged, useReadingControls } from './reading-controls';
 import type { ResultScope } from './reading-controls';
 import { Timeline } from './timeline';
@@ -60,13 +60,22 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
       {showBar && <div className={styles.summaryBar}>
         <div className={styles.summaryText}>
           {alert ? <p className={styles.summaryAlert} role="alert">{alert}</p>
-            : <p>{status || (result ? resultSummary({ result, scope }) : '')}</p>}
+            : status ? <p>{status}</p> : null}
           {result && !isReading && !alert && !startEnabled && startReason && <p className={styles.summaryReason}>{startReason}</p>}
         </div>
         <div className={styles.summaryActions}>
           {result && <Link className={styles.barLink + ' ' + styles.primaryLink} href="/ask">독서노트에 질문하기</Link>}
-          {(result || isReading) && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={Boolean(result)}
-            scopeChanged={scopeChanged(scope)} onStart={onStart} onCancel={onCancel} />}
+          {result ? <div className={styles.analysisAction}>
+            <div className={styles.analysisActionRow}>
+              <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult
+                scopeChanged={scopeChanged(scope)} onStart={onStart} onCancel={onCancel} />
+              {scopeChanged(scope) && <span className={styles.scopeBadge}>
+                {scope && scope.added > 0 ? '새 주소 ' + scope.added + '개' : '주소 변경'}
+              </span>}
+            </div>
+            <p className={styles.lastAnalysis}>마지막 분석 {formatReadingTime(result.finishedAt)} · 노트 {result.notes.length}건</p>
+          </div> : isReading && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={false}
+            onStart={onStart} onCancel={onCancel} />}
           {(result || isReading) && <Link className={styles.barLink} href="/sources">독서노트 관리</Link>}
         </div>
         <p className={styles.screenReaderOnly} role="status">{alert ? '' : status}</p>
@@ -92,12 +101,6 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
       </div>}
     </main>
   </div>;
-}
-
-// 요약 바의 기본 문구. 결과 뒤에 새 주소가 추가됐으면 아직 분석하지 않은 범위가 있음을 먼저 알린다.
-function resultSummary({ result, scope }: { result: ReadingResult; scope?: ResultScope }) {
-  if (scope && scope.added > 0) return '새 주소 ' + scope.added + '개는 아직 분석 전이에요 · 독서노트 주소 ' + scope.analyzedSourceCount + '개로 분석한 결과예요';
-  return '노트 ' + result.notes.length + '건으로 분석 · ' + formatMonthDay(result.finishedAt);
 }
 
 // 반복 관심사(근거 노트 수)와 생각의 흐름(날짜가 확인된 감상)을 나눠 보여준다. 원문 링크는 실제로 읽은 노트 주소만 쓴다.

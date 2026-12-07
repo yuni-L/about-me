@@ -490,6 +490,11 @@
 .summaryAlert { color: var(--warm); }
 .summaryReason { color: var(--sub); font-size: .875rem; }
 .summaryActions { display: flex; flex-wrap: wrap; gap: 10px; }
+.summaryBar .summaryActions { align-items: flex-start; }
+.analysisAction { display: grid; justify-items: start; gap: 4px; }
+.analysisActionRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lastAnalysis { margin: 0; color: var(--sub); font-size: .8125rem; }
+.scopeBadge { padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--sub); font-size: .75rem; }
 .barButton,
 .barLink {
   display: inline-flex;

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { ComparisonAnswer } from './ask';
+import { ComparisonAnswer } from './ask-answer';
 import type { CompareResponse, DiscoveryContext } from './discovery-contract';
 import { questionConnectionHeader } from './question-contract';
 import styles from './settings.module.css';

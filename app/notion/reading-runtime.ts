@@ -164,7 +164,8 @@ function documentContent(document: Record<string, unknown>) {
   if (document.content_type === 'markdown' && typeof document.text === 'string') return text.trim();
   if (typeof document.body === 'string') return document.body.trim();
   if (typeof document.content === 'string') return document.content.trim();
-  if (/<content\s*\/>/i.test(text) || (Object.hasOwn(document, 'text') && !text.trim())) return '';
+  // 본문 블록 없이 속성만 있는 페이지는 <blank-page>로 온다(실데이터 확인). 형식 오류가 아니라 빈 본문이다.
+  if (/<content\s*\/>/i.test(text) || /<blank-page\b[^>]*(?:\/>|>\s*<\/blank-page\s*>)/i.test(text) || (Object.hasOwn(document, 'text') && !text.trim())) return '';
 }
 
 function blockReference({ value, pageIdentifier }: { value: string; pageIdentifier: string }) {

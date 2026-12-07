@@ -13,6 +13,7 @@ import type { AskEvent, AskReadiness } from './question-contract';
 import { maximumQuestionLength, questionConnectionHeader } from './question-contract';
 import styles from './settings.module.css';
 import { clearObsoleteQuestionStorage, questionDisconnectKey, questionNoteKey, questionStorageKey, removeQuestionStorage } from './question-storage';
+import { appPath } from './base-path';
 
 // 질문할 수 없는 상태별 안내와 이동할 곳. 연결·분석은 모두 독서노트 관리에서 한다.
 const readinessGuides: Record<Exclude<AskReadiness, 'ready'>, { message: string; action: string }> = {
@@ -43,7 +44,7 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
   const [showDiscoveryNotice, setShowDiscoveryNotice] = useState(Boolean(unavailableDiscovery));
   // 없는 발견은 가리키던 주소만 교체한다. 자유 질문은 같은 화면에서 제출할 수 있다.
   useEffect(() => {
-    if (unavailableDiscovery) window.history.replaceState(null, '', '/ask');
+    if (unavailableDiscovery) window.history.replaceState(null, '', appPath('/ask'));
   }, [unavailableDiscovery]);
   const [question, setQuestion] = useState('');
   const [state, setState] = useState<AskState>({ phase: 'idle' });
@@ -213,14 +214,14 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
     const returnToFreeQuestion = () => {
       setDiscovery(undefined);
       setShowDiscoveryNotice(true);
-      window.history.replaceState(null, '', '/ask');
+      window.history.replaceState(null, '', appPath('/ask'));
       setState({ phase: 'failed', message: '작성한 질문은 자유 질문으로 다시 보낼 수 있어요.', trace: {} });
       if (storageIdentity && storageScope) updateRecord({ identity: storageIdentity, change: (record) => ({
         ...record, pending: { question: text, phase: 'failed' },
       }) });
     };
     try {
-      const response = await fetch('/api/notion/ask', {
+      const response = await fetch(appPath('/api/notion/ask'), {
         method: 'POST',
         // 서버가 이 화면을 연 연결과 현재 쿠키의 연결이 같은지 대조한다. 오래 열린 탭이 새 연결로 질문하지 않게 한다.
         headers: { 'Content-Type': 'application/json', ...(storageIdentity ? { [questionConnectionHeader]: storageIdentity } : {}) }, body: JSON.stringify({ question: text, discoveryId: discovery?.discoveryId }),

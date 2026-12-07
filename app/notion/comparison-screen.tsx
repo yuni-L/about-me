@@ -6,6 +6,7 @@ import { ComparisonAnswer } from './ask-answer';
 import type { CompareResponse, DiscoveryContext } from './discovery-contract';
 import { questionConnectionHeader } from './question-contract';
 import styles from './settings.module.css';
+import { appPath } from './base-path';
 
 type ComparisonState =
   | { phase: 'loading' | 'cancelled' }
@@ -26,7 +27,7 @@ export function ComparisonScreen({ discovery, connection }: { discovery?: Discov
     active.current = controller;
     async function load() {
       try {
-        const response = await fetch('/api/notion/compare/' + discoveryId, {
+        const response = await fetch(appPath('/api/notion/compare/' + discoveryId), {
           method: 'POST',
           headers: connection ? { [questionConnectionHeader]: connection } : undefined,
           signal,

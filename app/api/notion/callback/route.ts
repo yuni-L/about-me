@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { browserSession, appOrigin, privateHeaders } from '../../../notion/http';
 import { finishAuthorization } from '../../../notion/notion-client';
 import { persistConnections, runSessionWork } from '../../../notion/session';
+import { appPath } from '../../../notion/base-path';
 
 export const runtime = 'nodejs';
 
@@ -34,7 +35,8 @@ export async function GET(request: NextRequest) {
   }
 
   // 복귀 URL에는 앱이 정한 결과값만 붙인다. 승인 코드, state, Notion 오류 원문은 전달하지 않는다.
-  const page = new URL(returnPath, origin);
+  // 복귀 경로('/'·'/sources')는 앱 안 경로라, 하위 경로에 띄웠으면 그 접두어를 붙여 돌려보낸다.
+  const page = new URL(appPath(returnPath), origin);
   if (storageFailed) page.searchParams.set('connection-storage', 'failed');
   page.searchParams.set('connection', status);
   return NextResponse.redirect(page, { status: 303, headers: privateHeaders });

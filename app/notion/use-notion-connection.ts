@@ -5,6 +5,7 @@ import { readingActive } from './reading-contract';
 import { clearObsoleteQuestionStorage, removeQuestionStorage } from './question-storage';
 import { connectionStorageWarning } from './source';
 import type { ConnectionAction, ConnectionResponse, ConnectionSummary } from './source';
+import { appPath } from './base-path';
 
 const emptySummary: ConnectionSummary = { connection: 'disconnected', sources: [], busy: false };
 const readingPollInterval = 1500;
@@ -51,7 +52,7 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
   // 초기 조회와 사용자 액션에 같은 응답 처리를 적용한다. 취소된 응답은 화면에 반영하기 전에 걸러낸다.
   const requestConnection = useCallback(async ({ action, signal }: { action?: ConnectionAction; signal: AbortSignal }) => {
     const sequence = ++issuedSequence.current;
-    const response = await fetch('/api/notion', {
+    const response = await fetch(appPath('/api/notion'), {
       method: action ? 'POST' : 'GET',
       headers: action ? { 'Content-Type': 'application/json' } : undefined,
       body: action ? JSON.stringify(action) : undefined,

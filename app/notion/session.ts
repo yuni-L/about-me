@@ -7,6 +7,7 @@ import type { Discovery, ReadingResult, ReadingStatus } from './reading-contract
 import { loadConnections, preservePreviousReading, saveConnections, saveReading } from './session-storage';
 import { readsChosenView } from './source';
 import type { ConnectionSummary, NotionReturnPath, ReadingScope, Source } from './source';
+import { appPath } from './base-path';
 
 export const notionSessionCookie = 'about-me-notion-browser';
 export const legacyNotionSessionCookie = 'about-me-notion-session';
@@ -101,7 +102,8 @@ export function createSession(origin: string) {
   if (sessions.size >= 32) return;
   const session: NotionSession = {
     identifier: randomUUID(),
-    callbackAddress: new URL('/api/notion/callback', origin),
+    // 하위 경로에 띄웠으면 Notion 승인 콜백도 그 경로 아래로 받는다.
+    callbackAddress: new URL(appPath('/api/notion/callback'), origin),
     expiresAt: Date.now() + notionSessionSeconds * 1000,
     sources: [],
     busy: false,

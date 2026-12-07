@@ -47,8 +47,8 @@ Next.js App Router · React · TypeScript · CSS Modules · Zod · Notion MCP(OA
 npm install
 # .env.development.local에 ANTHROPIC_API_KEY를 설정합니다.
 npm run dev            # http://localhost:3000
-npm test               # 서버·SDK 가상 테스트 79건
-npm run test:ui        # 화면 가상 테스트 116건
+npm test               # 서버·SDK 가상 테스트 86건
+npm run test:ui        # 화면 가상 테스트 126건
 ```
 
 Notion 연결은 로컬 주소(`localhost`, `127.0.0.1`, `[::1]`)나 아래에서 설정한 공개 주소에서 사용할 수 있습니다. 처음 열면 **독서노트 연결하기**에서 주소를 추가하고 Notion을 승인합니다. 화면 테스트는 설치된 Chrome을 사용합니다.
@@ -60,6 +60,7 @@ Notion 연결은 로컬 주소(`localhost`, `127.0.0.1`, `[::1]`)나 아래에�
 3. `npm run build && npm start`로 앱을 켜고, 다른 터미널에서 `ngrok http --url=https://name.ngrok-free.app 3000`을 실행합니다.
 4. 공개 주소로 들어오면 접속 비밀번호를 먼저 묻습니다. 이 컴퓨터의 `localhost`는 비밀번호 없이 열립니다.
 5. 공개 주소에서 Notion을 연결하면 그 주소로 승인이 돌아오며, 보여주기가 끝나면 ngrok을 끕니다.
+6. 한 주소에 여러 프로젝트를 경로로 나눠 띄우면 `.env.local`에 `ABOUT_ME_BASE_PATH=/about-me`를 더하고 다시 빌드합니다. 앱은 `https://name.ngrok-free.app/about-me`에서 열리고, 앞단 프록시는 `/about-me` 접두어를 그대로 넘겨야 합니다.
 
 ## 실제 독서노트로 확인한 결과
 

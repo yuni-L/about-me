@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import {
   accessCookie, accessPath, appOrigin, createAccessToken, isLoopbackRequest, passwordMatches, safeReturnPath, verifyAccessToken,
 } from './app/notion/public-access';
+import { appPath, cookiePath } from './app/notion/base-path';
 
 // 외부 공개 접속의 접속 비밀번호. ABOUT_ME_ACCESS_PASSWORD가 있을 때만 동작하고, 이 컴퓨터에서 직접 연 요청(루프백)은 면제한다.
 // 비밀번호가 맞으면 서명한 접속 쿠키(HttpOnly·Secure·SameSite=Lax)를 주고, 없거나 틀리면 모든 화면·API를 막는다.
@@ -10,6 +11,7 @@ export async function proxy(request: NextRequest) {
   const password = process.env.ABOUT_ME_ACCESS_PASSWORD;
   if (!password || isLoopbackRequest(request.headers)) return NextResponse.next();
 
+  // 하위 경로에 띄웠어도 nextUrl.pathname은 접두어를 뺀 앱 안 경로다. 주소를 만들 때만 접두어를 붙인다.
   const { pathname, search } = request.nextUrl;
   if (pathname === accessPath && request.method === 'POST') {
     const form = await request.formData().catch(() => undefined);
@@ -18,10 +20,10 @@ export async function proxy(request: NextRequest) {
     if (typeof attempt === 'string' && passwordMatches({ password, attempt })) {
       const token = createAccessToken({ password });
       // 터널 뒤에서는 요청 주소가 내부 주소일 수 있어, 돌아갈 주소는 설정한 공개 출처 기준으로 만든다(경로는 앱 안으로만).
-      const location = new URL(returnPath, appOrigin(request) ?? request.nextUrl.origin);
+      const location = new URL(appPath(returnPath), appOrigin(request) ?? request.nextUrl.origin);
       return new Response(null, { status: 303, headers: {
         Location: location.href, 'Cache-Control': 'no-store',
-        'Set-Cookie': accessCookie + '=' + token.value + '; Path=/; Max-Age=' + token.maxAge + '; HttpOnly; Secure; SameSite=Lax',
+        'Set-Cookie': accessCookie + '=' + token.value + '; Path=' + cookiePath() + '; Max-Age=' + token.maxAge + '; HttpOnly; Secure; SameSite=Lax',
       } });
     }
     // 틀린 비밀번호는 짧게 늦춰 연속 시도를 느리게 한다.
@@ -52,7 +54,7 @@ function accessPage({ returnPath, failed }: { returnPath: string; failed: boolea
   button { min-height: 44px; font: inherit; border: 0; border-radius: 8px; background: #2d4a3e; color: #fff; cursor: pointer; }
   p { margin: 0; color: #a33; font-size: .9rem; }
 </style></head>
-<body><form method="post" action="${accessPath}">
+<body><form method="post" action="${escapeHtml(appPath(accessPath))}">
   <h1>about-me</h1>
   <label for="password">접속 비밀번호</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required autofocus${failed ? ' aria-describedby="error"' : ''}>

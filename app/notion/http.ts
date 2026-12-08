@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { appOrigin, isSecureOrigin } from './public-access';
 import { getSession, legacyNotionSessionCookie, notionSessionCookie, summarizeSession } from './session';
 import { cookiePath } from './base-path';
+import type { NotionSearchResult } from './source';
 
 export const privateHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 
@@ -24,15 +25,16 @@ export function browserSession({ request, origin }: { request: NextRequest; orig
 }
 
 // 화면에 필요한 세션 요약을 보내고 새 세션이 생성된 요청에만 HttpOnly 쿠키를 설정한다.
-export function sessionResponse({ session, message, authorizationAddress, status, writeCookie, origin }: {
+export function sessionResponse({ session, message, authorizationAddress, searchResults, status, writeCookie, origin }: {
   session?: ReturnType<typeof browserSession>;
   origin?: string;
   message?: string;
   authorizationAddress?: string;
+  searchResults?: NotionSearchResult[];
   status?: number;
   writeCookie?: boolean;
 }) {
-  const response = NextResponse.json({ ...summarizeSession(session), message, authorizationAddress }, { status, headers: privateHeaders });
+  const response = NextResponse.json({ ...summarizeSession(session), message, authorizationAddress, searchResults }, { status, headers: privateHeaders });
   if (writeCookie && session) {
     response.cookies.set(notionSessionCookie, session.identifier, {
       // 공개 https 주소로 열었으면 쿠키도 https에서만 보낸다.

@@ -2,6 +2,7 @@ import type { DiscoveryActions } from './discovery-contract';
 import type { ReadingIssue, ReadingResult, ReadingStatus } from './reading-contract';
 
 export const maximumSources = 20;
+export const maximumNotionSearchLength = 100;
 export const connectionStorageWarning = '연결 설정을 파일에 보관하지 못했어요. 앱을 다시 열면 이 변경이 사라질 수 있어요.';
 
 export type Source = {
@@ -220,7 +221,11 @@ export type ConnectionSummary = {
 
 export type NotionReturnPath = '/' | '/sources';
 
+export type NotionSearchResult = { title: string; address: string };
+
 export type ConnectionAction =
+  | { action: 'search'; query: string }
+  | { action: 'disconnect' }
   | { action: 'add'; address: string }
   | { action: 'remove' | 'retry'; identifier: string }
   | { action: 'reauthorize'; identifier: string; returnPath?: NotionReturnPath }
@@ -232,6 +237,7 @@ export type ConnectionAction =
 export type ConnectionResponse = ConnectionSummary & {
   message?: string;
   authorizationAddress?: string;
+  searchResults?: NotionSearchResult[];
 };
 
 // 권한 거절과 일시 오류를 구분해 화면에서 각각 재승인과 다시 확인을 안내할 수 있게 한다.

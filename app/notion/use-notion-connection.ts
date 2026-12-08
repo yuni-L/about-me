@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { questionConnectionHeader } from './question-contract';
 import { readingActive } from './reading-contract';
 import { clearObsoleteQuestionStorage, removeQuestionStorage } from './question-storage';
 import { connectionStorageWarning } from './source';
@@ -16,6 +17,8 @@ const connectionMessages: Record<string, string> = {
 };
 const actionProgress: Record<ConnectionAction['action'], string> = {
   add: '링크 추가 중',
+  search: '내 Notion 검색 중',
+  disconnect: 'Notion 연결 해제 중',
   connect: 'Notion 승인 화면 여는 중',
   reauthorize: 'Notion 승인 화면 여는 중',
   remove: '독서노트 주소 제거 중',
@@ -32,6 +35,8 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
   const [summary, setSummary] = useState(initialSummary ?? emptySummary);
   const [activity, setActivity] = useState(initialSummary ? '' : '연결 상태 확인 중');
   const [notice, setNotice] = useState('');
+  const [storageWarning, setStorageWarning] = useState(false);
+  const [ready, setReady] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
   // 요청 순서 번호. 먼저 보낸 요청의 응답이 늦게 도착하면 더 최근 응답을 덮지 않도록 버린다.
   const issuedSequence = useRef(0);
@@ -50,11 +55,14 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
   }, [questionStorageConfirmed, questionStorageIdentity, questionStorageExpiresAt]);
 
   // 초기 조회와 사용자 액션에 같은 응답 처리를 적용한다. 취소된 응답은 화면에 반영하기 전에 걸러낸다.
-  const requestConnection = useCallback(async ({ action, signal }: { action?: ConnectionAction; signal: AbortSignal }) => {
+  const requestConnection = useCallback(async ({ action, signal, connectionIdentity }: { action?: ConnectionAction; signal: AbortSignal; connectionIdentity?: string }) => {
     const sequence = ++issuedSequence.current;
     const response = await fetch(appPath('/api/notion'), {
       method: action ? 'POST' : 'GET',
-      headers: action ? { 'Content-Type': 'application/json' } : undefined,
+      headers: action ? {
+        'Content-Type': 'application/json',
+        ...(connectionIdentity ? { [questionConnectionHeader]: connectionIdentity } : {}),
+      } : undefined,
       body: action ? JSON.stringify(action) : undefined,
       cache: 'no-store',
       referrerPolicy: 'same-origin',
@@ -102,7 +110,7 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
       address.searchParams.delete('connection');
       address.searchParams.delete('connection-storage');
       window.history.replaceState(null, '', address.pathname + address.search + address.hash);
-      if (connectionResult === 'connected' && storageResult === 'failed') setNotice(connectionStorageWarning);
+      if (connectionResult === 'connected' && storageResult === 'failed') setStorageWarning(true);
       else if (connectionResult && Object.hasOwn(connectionMessages, connectionResult)) setNotice(connectionMessages[connectionResult]);
     }
 
@@ -114,6 +122,7 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
     window.addEventListener('pageshow', restoreFromConsent);
     void runRequest({
       failureMessage: '연결 상태를 불러오지 못했어요. 페이지를 새로고침해 주세요.',
+      onSettled: () => setReady(true),
       run: async (signal) => {
         const { connectionResponse } = await requestConnection({ signal });
         // 연결 상태를 먼저 확인한 뒤, 서버 목록에 남아 있는 미확인 소스만 자동으로 확인한다.
@@ -159,8 +168,8 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
     };
   }, [readingIdentifier, requestConnection]);
 
-  function submitConnectionAction({ action, onAccepted, onSettled }: {
-    action: ConnectionAction; onAccepted?: () => void; onSettled?: () => void;
+  function submitConnectionAction({ action, onAccepted, onSettled, preserveStorageWarning }: {
+    action: ConnectionAction; onAccepted?: (response: ConnectionResponse) => void; onSettled?: () => void; preserveStorageWarning?: boolean;
   }) {
     return runRequest({
       failureMessage: '요청을 완료하지 못했어요. 다시 시도해 주세요.',
@@ -169,9 +178,14 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
         setActivity(action.action === 'add' && summary.connection === 'connected'
           ? '새 독서노트 주소 확인 중' : actionProgress[action.action]);
         setNotice('');
-        const { accepted, connectionResponse } = await requestConnection({ action, signal });
+        if (!preserveStorageWarning) setStorageWarning(false);
+        const verifyConnection = action.action === 'search' || action.action === 'disconnect' || action.action === 'add';
+        const { accepted, connectionResponse } = await requestConnection({
+          action, signal, connectionIdentity: verifyConnection ? questionStorageIdentity : undefined,
+        });
         if (!accepted) return;
-        onAccepted?.();
+        if (action.action === 'disconnect' && questionStorageIdentity) removeQuestionStorage(questionStorageIdentity);
+        onAccepted?.(connectionResponse);
         if ((action.action === 'connect' || action.action === 'reauthorize') && connectionResponse.authorizationAddress) {
           window.location.assign(connectionResponse.authorizationAddress);
           return 'redirecting';
@@ -180,5 +194,24 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
     });
   }
 
-  return { summary, activity, notice, submitConnectionAction };
+  // 고른 주소는 한 건씩 기존 추가 요청으로 확인한다. 중간에 실패하면 아직 추가하지 않은 주소는 화면에 남는다.
+  function addSelectedSources(addresses: string[]) {
+    return runRequest({
+      failureMessage: '선택한 독서노트 주소를 모두 추가하지 못했어요.',
+      run: async (signal) => {
+        setActivity('선택한 독서노트 주소 확인 중');
+        setNotice('');
+        setStorageWarning(false);
+        for (const address of addresses) {
+          const { accepted, connectionResponse } = await requestConnection({
+            action: { action: 'add', address }, signal, connectionIdentity: questionStorageIdentity,
+          });
+          if (!accepted || connectionResponse.connection !== 'connected') break;
+        }
+      },
+    });
+  }
+
+  return { summary, activity, notice: [storageWarning ? connectionStorageWarning : '', notice].filter(Boolean).join(' '),
+    ready, submitConnectionAction, addSelectedSources };
 }

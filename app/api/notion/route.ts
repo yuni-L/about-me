@@ -1,7 +1,8 @@
 import type { NextRequest } from 'next/server';
 import { executeConnectionAction } from '../../notion/connection-actions';
 import { browserSession, isSameOriginRequest, appOrigin, sessionResponse } from '../../notion/http';
-import { notionSessionCookie, persistConnections } from '../../notion/session';
+import { questionConnectionHeader } from '../../notion/question-contract';
+import { notionSessionCookie, persistConnections, summarizeSession } from '../../notion/session';
 import { connectionStorageWarning } from '../../notion/source';
 
 export const runtime = 'nodejs';
@@ -43,8 +44,17 @@ export async function POST(request: NextRequest) {
     return sessionResponse({ session: existingSession, status: 400, message: '요청을 읽을 수 없어요.' });
   }
 
-  const result = await executeConnectionAction({ input, existingSession, origin });
-  if (result.session && input.action !== 'cancel-reading' && input.action !== 'start-reading') {
+  // 검색과 목록 추가에 사용한 연결이 다른 탭에서 바뀌면 이전 화면의 요청을 실행하지 않는다.
+  const expectedConnection = request.headers.get(questionConnectionHeader);
+  const checkConnection = expectedConnection !== null || input.action === 'disconnect';
+  if (checkConnection && expectedConnection !== summarizeSession(existingSession).questionStorage?.identity) {
+    return sessionResponse({ session: existingSession, status: 409, message: 'Notion 연결이 바뀌었어요. 연결을 확인해 주세요.' });
+  }
+  const credentialsBeforeSearch = existingSession?.tokens;
+  const result = await executeConnectionAction({ input, existingSession, origin, signal: request.signal });
+  const managesOwnStorage = input.action === 'start-reading' || input.action === 'cancel-reading' || input.action === 'disconnect';
+  const searchUnchanged = input.action === 'search' && result.session?.tokens === credentialsBeforeSearch;
+  if (result.session && !managesOwnStorage && !searchUnchanged) {
     try { persistConnections(); } catch {
       return sessionResponse({ ...result, origin, status: 503, message: connectionStorageWarning });
     }

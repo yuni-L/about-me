@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { checkSources, startAuthorization } from './notion-client';
+import * as z from 'zod/v4';
+import { checkSources, startAuthorization, withNotionClient } from './notion-client';
 import { cancelReading, startReading } from './reading-action';
 import { claudeDiscoveryGenerator } from './discovery-generator';
-import { createSession, runSessionWork } from './session';
+import { createSession, disconnectSession, runSessionWork } from './session';
 import type { NotionSession } from './session';
+import { notionSearchInput, searchNotion } from './notion-search';
 import { maximumSources, parseSource } from './source';
 import type { NotionReturnPath } from './source';
+
+const disconnectInput = z.strictObject({ action: z.literal('disconnect') });
 
 const sessionCapacityMessage = '연결 설정을 열지 못했어요. 잠시 뒤 다시 시도해 주세요.';
 
@@ -66,8 +70,9 @@ async function requestConnectionAuthorization({ action, sourceIdentifier, existi
 }
 
 // 진행 중인 작업이 끝난 뒤에만 다음 액션을 허용한다. 소스는 현재 세션 목록에서만 찾는다.
-export async function executeConnectionAction({ input, existingSession, origin }: {
+export async function executeConnectionAction({ input, existingSession, origin, signal }: {
   input: Record<string, unknown>;
+  signal?: AbortSignal;
   existingSession?: NotionSession;
   origin: string;
 }) {
@@ -88,6 +93,33 @@ export async function executeConnectionAction({ input, existingSession, origin }
 
   const session = existingSession;
   if (!session) return { status: 400, message: '연결 설정을 다시 열어 주세요.' };
+
+  if (action === 'search') {
+    const search = notionSearchInput.safeParse(input);
+    if (!search.success) return { session, status: 400, message: '검색어를 1~100자로 입력해 주세요.' };
+    if (!session.tokens) return { session, status: 409, message: 'Notion을 연결한 뒤 검색해 주세요.' };
+    if (session.authorization && session.authorization.expiresAt > Date.now()) {
+      return { session, status: 409, message: 'Notion 승인이 끝난 뒤 다시 검색해 주세요.' };
+    }
+    try {
+      const searchResults = await runSessionWork({ session, run: () => withNotionClient({ session, signal,
+        run: (client) => searchNotion({ client, query: search.data.query, signal }),
+      }) });
+      return { session, searchResults };
+    } catch {
+      return session.tokens ? { session, status: 502, message: '검색하지 못했어요. 잠시 뒤 다시 시도해 주세요.' }
+        : { session, status: 409, message: 'Notion 연결이 만료됐어요. 다시 연결해 주세요.' };
+    }
+  }
+  if (action === 'disconnect') {
+    if (!disconnectInput.safeParse(input).success) return { session, status: 400, message: '연결 해제 요청을 확인해 주세요.' };
+    try {
+      const removed = disconnectSession(session);
+      return { session, message: removed ? undefined : 'Notion 연결은 해제했지만 이전 분석을 파일에서 지우지 못했어요.' };
+    } catch {
+      return { session, status: 503, message: '연결 해제를 저장하지 못했어요. 다시 시도해 주세요.' };
+    }
+  }
 
   if (action === 'start-reading') {
     if (!process.env.ANTHROPIC_API_KEY?.trim()) return { session, status: 409, message: '분석 설정이 필요해요.' };

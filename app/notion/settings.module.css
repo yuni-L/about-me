@@ -654,3 +654,37 @@
 .tableChoices label { display: flex; align-items: center; gap: 8px; min-height: 44px; overflow-wrap: anywhere; }
 .tableChoices input { width: 18px; height: 18px; margin: 0; flex: none; }
 .tableChoices button { justify-self: start; min-height: 44px; }
+
+/* Notion 검색으로 독서노트를 고르고 필요할 때만 주소 입력을 연다. */
+.picker, .pickerConnectPrompt { display: grid; gap: 14px; justify-items: start; }
+.picker { justify-items: stretch; }
+.picker h3, .pickerConnectPrompt p { margin: 0; }
+.pickerConnection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.pickerConnection .textButton:disabled { opacity: .62; cursor: default; }
+.pickerResults { display: grid; margin: 0; padding: 0; list-style: none; }
+.pickerResults li { border-top: 1px solid var(--line); }
+.pickerResults li:last-child { border-bottom: 1px solid var(--line); }
+.pickerResult {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding-block: 6px;
+  cursor: pointer;
+}
+.pickerResult > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notebook .pickerResult input { flex: 0 0 18px; width: 18px; min-height: 18px; margin: 0; accent-color: var(--accent); }
+.pickerResult small { color: var(--sub); white-space: nowrap; }
+.pickerEmpty { margin: 0; color: var(--sub); }
+.picker > button { justify-self: start; }
+.directAdd { margin-top: 12px; }
+.directAdd summary {
+  display: list-item;
+  width: fit-content;
+  min-height: 44px;
+  padding-block: 11px;
+  color: var(--sub);
+  font-size: .875rem;
+  cursor: pointer;
+}
+.directAdd .form { margin-top: 4px; }

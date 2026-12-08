@@ -9,7 +9,7 @@ const initialQuery = '독서';
 // 연결 확인 뒤 기본 검색을 한 번 실행하고, 선택한 결과를 기존 주소 추가 흐름으로 넘긴다.
 export function NotionPicker({ ready, locked, sources, onSearch, onAdd }: {
   ready: boolean; locked: boolean; sources: SourceSummary[];
-  onSearch: (query: string, onAccepted: (results: NotionSearchResult[]) => void) => void;
+  onSearch: (request: { query: string; automatic?: boolean; onAccepted: (results: NotionSearchResult[]) => void }) => void;
   onAdd: (addresses: string[]) => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
@@ -19,7 +19,7 @@ export function NotionPicker({ ready, locked, sources, onSearch, onAdd }: {
   useEffect(() => {
     if (!ready || locked || automaticallySearched.current) return;
     automaticallySearched.current = true;
-    onSearch(initialQuery, setResults);
+    onSearch({ query: initialQuery, automatic: true, onAccepted: setResults });
   }, [ready, locked, onSearch]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -28,7 +28,7 @@ export function NotionPicker({ ready, locked, sources, onSearch, onAdd }: {
     automaticallySearched.current = true;
     setResults(undefined);
     setSelected([]);
-    onSearch(query.trim(), setResults);
+    onSearch({ query: query.trim(), onAccepted: setResults });
   }
 
   // 추가에 성공한 항목만 선택에서 비워 실패한 주소는 다시 제출할 수 있게 한다.

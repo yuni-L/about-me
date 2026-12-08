@@ -6,7 +6,7 @@ import { claudeDiscoveryGenerator } from './discovery-generator';
 import { createSession, disconnectSession, runSessionWork } from './session';
 import type { NotionSession } from './session';
 import { notionSearchInput, searchNotion } from './notion-search';
-import { connectionStorageWarning, maximumSources, parseSource } from './source';
+import { maximumSources, parseSource } from './source';
 import type { NotionReturnPath } from './source';
 
 const disconnectInput = z.strictObject({ action: z.literal('disconnect') });
@@ -113,10 +113,12 @@ export async function executeConnectionAction({ input, existingSession, origin, 
   }
   if (action === 'disconnect') {
     if (!disconnectInput.safeParse(input).success) return { session, status: 400, message: '연결 해제 요청을 확인해 주세요.' };
-    try { disconnectSession(session); } catch {
-      return { session, status: 503, message: connectionStorageWarning };
+    try {
+      const removed = disconnectSession(session);
+      return { session, message: removed ? undefined : 'Notion 연결은 해제했지만 이전 분석을 파일에서 지우지 못했어요.' };
+    } catch {
+      return { session, status: 503, message: '연결 해제를 저장하지 못했어요. 다시 시도해 주세요.' };
     }
-    return { session };
   }
 
   if (action === 'start-reading') {

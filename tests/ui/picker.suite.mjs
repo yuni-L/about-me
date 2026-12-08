@@ -67,6 +67,17 @@ export async function runPickerSuite({ browser, report, server }) {
       await disconnect.click();
       await connect.waitFor();
       check('Notion 고르기 · 연결 해제 후 검색 결과와 주소 입력 미표시', requests.at(-1).action === 'disconnect' && await search.count() === 0);
+
+      // 승인 복귀 후 기본 검색과 연결 저장 경고가 동시에 남아야 한다.
+      summary = { connection: 'connected', sources: [], busy: false };
+      await page.goto(origin + '/sources?connection=connected&connection-storage=failed');
+      await page.getByRole('list', { name: 'Notion 검색 결과' }).waitFor();
+      check('Notion 고르기 · 자동 검색 뒤 연결 저장 경고 유지',
+        (await page.locator('main').getByRole('alert').innerText()).includes('연결 설정을 파일에 보관하지 못했어요.'));
+      await page.getByRole('button', { name: '검색', exact: true }).click();
+      await page.getByRole('list', { name: 'Notion 검색 결과' }).waitFor();
+      check('Notion 고르기 · 직접 검색 뒤 연결 저장 경고 닫힘', await page.locator('main').getByRole('alert').count() === 0);
+
     } finally { await context.close(); }
   }
 }

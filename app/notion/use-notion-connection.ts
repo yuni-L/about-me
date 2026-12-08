@@ -35,6 +35,7 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
   const [summary, setSummary] = useState(initialSummary ?? emptySummary);
   const [activity, setActivity] = useState(initialSummary ? '' : '연결 상태 확인 중');
   const [notice, setNotice] = useState('');
+  const [storageWarning, setStorageWarning] = useState(false);
   const [ready, setReady] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
   // 요청 순서 번호. 먼저 보낸 요청의 응답이 늦게 도착하면 더 최근 응답을 덮지 않도록 버린다.
@@ -109,7 +110,7 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
       address.searchParams.delete('connection');
       address.searchParams.delete('connection-storage');
       window.history.replaceState(null, '', address.pathname + address.search + address.hash);
-      if (connectionResult === 'connected' && storageResult === 'failed') setNotice(connectionStorageWarning);
+      if (connectionResult === 'connected' && storageResult === 'failed') setStorageWarning(true);
       else if (connectionResult && Object.hasOwn(connectionMessages, connectionResult)) setNotice(connectionMessages[connectionResult]);
     }
 
@@ -167,8 +168,8 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
     };
   }, [readingIdentifier, requestConnection]);
 
-  function submitConnectionAction({ action, onAccepted, onSettled }: {
-    action: ConnectionAction; onAccepted?: (response: ConnectionResponse) => void; onSettled?: () => void;
+  function submitConnectionAction({ action, onAccepted, onSettled, preserveStorageWarning }: {
+    action: ConnectionAction; onAccepted?: (response: ConnectionResponse) => void; onSettled?: () => void; preserveStorageWarning?: boolean;
   }) {
     return runRequest({
       failureMessage: '요청을 완료하지 못했어요. 다시 시도해 주세요.',
@@ -177,7 +178,8 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
         setActivity(action.action === 'add' && summary.connection === 'connected'
           ? '새 독서노트 주소 확인 중' : actionProgress[action.action]);
         setNotice('');
-        const verifyConnection = action.action === 'search' || action.action === 'disconnect';
+        if (!preserveStorageWarning) setStorageWarning(false);
+        const verifyConnection = action.action === 'search' || action.action === 'disconnect' || action.action === 'add';
         const { accepted, connectionResponse } = await requestConnection({
           action, signal, connectionIdentity: verifyConnection ? questionStorageIdentity : undefined,
         });
@@ -199,6 +201,7 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
       run: async (signal) => {
         setActivity('선택한 독서노트 주소 확인 중');
         setNotice('');
+        setStorageWarning(false);
         for (const address of addresses) {
           const { accepted, connectionResponse } = await requestConnection({
             action: { action: 'add', address }, signal, connectionIdentity: questionStorageIdentity,
@@ -209,5 +212,6 @@ export function useNotionConnection(initialSummary?: ConnectionSummary) {
     });
   }
 
-  return { summary, activity, notice, ready, submitConnectionAction, addSelectedSources };
+  return { summary, activity, notice: [storageWarning ? connectionStorageWarning : '', notice].filter(Boolean).join(' '),
+    ready, submitConnectionAction, addSelectedSources };
 }

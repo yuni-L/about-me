@@ -4,7 +4,7 @@ import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { readingExclusion } from './reading-contract';
 import type { Discovery, ReadingResult, ReadingStatus } from './reading-contract';
-import { loadConnections, preservePreviousReading, saveConnections, saveReading } from './session-storage';
+import { loadConnections, preservePreviousReading, removeSavedReading, saveConnections, saveReading } from './session-storage';
 import { readsChosenView } from './source';
 import type { ConnectionSummary, NotionReturnPath, ReadingScope, Source } from './source';
 import { appPath } from './base-path';
@@ -62,6 +62,9 @@ export function disconnectSession(session: NotionSession) {
     Object.assign(session, previous);
     throw error;
   }
+  // 보관 파일만 지우지 못해도 해제된 연결의 토큰을 다시 복원하지 않는다.
+  try { removeSavedReading(session.identifier); } catch { return false; }
+  return true;
 }
 
 function activeSessionIdentifiers() {

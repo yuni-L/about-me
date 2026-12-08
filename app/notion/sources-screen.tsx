@@ -110,8 +110,8 @@ export function SourcesScreen({ initialSummary }: { initialSummary?: ConnectionS
           {notice && <p className={styles.notice} role="alert">{notice}</p>}
           {connected ? <>
             <NotionPicker key={summary.questionStorage?.identity} ready={ready} locked={busy || isReading} sources={summary.sources}
-              onSearch={(query, onAccepted) => void submitConnectionAction({
-                action: { action: 'search', query },
+              onSearch={({ query, automatic, onAccepted }) => void submitConnectionAction({
+                action: { action: 'search', query }, preserveStorageWarning: automatic,
                 onAccepted: (response) => onAccepted(response.searchResults ?? []),
               })} onAdd={(addresses) => void addSelectedSources(addresses)} />
             <details className={styles.directAdd}>

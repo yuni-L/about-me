@@ -1,8 +1,10 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { NextRequest } = require('next/server');
 const { POST } = require('../app/api/notion/route.ts');
-const { createSession, notionSessionCookie, summarizeSession } = require('../app/notion/session.ts');
+const { createSession, notionSessionCookie, persistCompletedReading, summarizeSession } = require('../app/notion/session.ts');
 const { loadConnections } = require('../app/notion/session-storage.ts');
 
 const origin = 'http://localhost:3000';
@@ -70,6 +72,11 @@ test('연결 해제는 저장된 토큰과 브라우저의 이전 결과 접근�
   const session = connected();
   const other = connected();
   const revision = session.credentialRevision;
+  const latest = { finishedAt: new Date().toISOString(), listed: 0, partial: false, notes: [], sources: [] };
+  persistCompletedReading({ session, latest });
+  persistCompletedReading({ session: other, latest });
+  const savedReadings = () => JSON.parse(readFileSync(join(process.env.ABOUT_ME_STATE_DIR, 'last-reading.json'), 'utf8')).sessions;
+  assert.ok(savedReadings().some(({ sessionIdentifier }) => sessionIdentifier === session.identifier));
   assert.equal((await post({ session, input: { action: 'disconnect' } })).status, 409);
   const headers = { 'x-about-me-question-connection': summarizeSession(session).questionStorage.identity };
   const response = await post({ session, input: { action: 'disconnect' }, headers });
@@ -80,4 +87,6 @@ test('연결 해제는 저장된 토큰과 브라우저의 이전 결과 접근�
   assert.notEqual(session.credentialRevision, revision);
   assert.equal(loadConnections().find((item) => item.identifier === session.identifier)?.tokens, undefined);
   assert.equal(loadConnections().find((item) => item.identifier === other.identifier)?.tokens?.access_token, 'fixture-only');
+  assert.equal(savedReadings().some(({ sessionIdentifier }) => sessionIdentifier === session.identifier), false);
+  assert.ok(savedReadings().some(({ sessionIdentifier }) => sessionIdentifier === other.identifier));
 });

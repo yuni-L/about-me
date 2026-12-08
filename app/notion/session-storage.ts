@@ -82,17 +82,21 @@ function stateDirectory({ create }: { create: boolean }) {
   return actual;
 }
 
-function readState(name: string): unknown {
+function readState(name: string, strict = false): unknown {
   try {
     const file = openSync(join(stateDirectory({ create: false }), name), constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       const metadata = fstatSync(file);
-      if (!metadata.isFile() || metadata.uid !== process.getuid?.() || (metadata.mode & 0o077) || metadata.size > 32 * 1024 * 1024) return;
+      if (!metadata.isFile() || metadata.uid !== process.getuid?.() || (metadata.mode & 0o077) || metadata.size > 32 * 1024 * 1024) {
+        if (strict) throw new Error('Notion state file is not readable');
+        return;
+      }
       return JSON.parse(readFileSync(file, 'utf8'));
     } finally {
       closeSync(file);
     }
-  } catch {
+  } catch (error) {
+    if (strict && !(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
     return undefined;
   }
 }
@@ -126,11 +130,23 @@ export function saveConnections(sessions: Iterable<NotionSession>) {
   writeState({ name: 'connections.json', value: storedConnections.parse({ version: 1, sessions: active }) });
 }
 
-function readSavedReadings() {
-  const state = storedResults.safeParse(readState('last-reading.json'));
-  if (!state.success) return [];
+function readSavedReadings(strict = false) {
+  const stored = readState('last-reading.json', strict);
+  if (stored === undefined) return [];
+  const state = storedResults.safeParse(stored);
+  if (!state.success) {
+    if (strict) throw new Error('Notion reading state is not readable');
+    return [];
+  }
   // 기존 단일 결과 파일도 그대로 읽어 다음 저장 때 세션별 형식으로 옮긴다.
   return state.data.version === 1 ? [savedReading.parse(state.data)] : state.data.sessions;
+}
+
+// 이 연결의 이전 분석만 지운다. 다른 브라우저에 해당하는 결과는 그대로 둔다.
+export function removeSavedReading(identifier: string) {
+  const saved = readSavedReadings(true);
+  const remaining = saved.filter(({ sessionIdentifier }) => sessionIdentifier !== identifier);
+  if (remaining.length !== saved.length) writeState({ name: 'last-reading.json', value: { version: 2, sessions: remaining } });
 }
 
 export function saveReading({ session, latest, activeIdentifiers }: {

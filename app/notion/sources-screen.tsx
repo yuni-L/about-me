@@ -8,6 +8,7 @@ import type { ReadingIssue, ReadingSource } from './reading-contract';
 import type { ConnectionAction, ConnectionSummary, SourceSummary } from './source';
 import { maximumSources } from './source';
 import { scopeChanged, startLabel, useReadingControls } from './reading-controls';
+import { NotionPicker } from './notion-picker';
 import { useNotionConnection } from './use-notion-connection';
 import styles from './settings.module.css';
 
@@ -35,7 +36,7 @@ const sourceStates = {
 
 // 독서노트 주소 추가·확인과 재승인, 이 화면에서 시작한 분석의 발견 홈 이동을 맡는다.
 export function SourcesScreen({ initialSummary }: { initialSummary?: ConnectionSummary }) {
-  const { summary, activity, notice, submitConnectionAction } = useNotionConnection(initialSummary);
+  const { summary, activity, notice, ready, submitConnectionAction, addSelectedSources } = useNotionConnection(initialSummary);
   const router = useRouter();
   const [draft, setDraft] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -74,11 +75,17 @@ export function SourcesScreen({ initialSummary }: { initialSummary?: ConnectionS
 
   const connectionExpired = summary.connection === 'expired';
   const hasSources = summary.sources.length > 0;
-  const connectIsPrimary = !connected && (hasSources || connectionExpired);
 
   const latest = summary.latestReading;
   // 소스 관리에서 시작한 Notion 승인은 승인 뒤 소스 관리로 돌아오게 한다.
   const returnTo = { returnPath: '/sources' as const };
+
+  // 이 연결에서 본 주소·분석·질문 기록이 없어지는 동작이므로 요청 전에 확인한다.
+  function disconnect() {
+    if (window.confirm('연결을 해제하면 이 앱에서 추가한 독서노트 주소, 마지막 분석, 질문 기록이 지워져요. 연결을 해제할까요?')) {
+      void submitConnectionAction({ action: { action: 'disconnect' } });
+    }
+  }
 
   return <div className={styles.settingsHome}>
     <header className={styles.header}>
@@ -88,35 +95,48 @@ export function SourcesScreen({ initialSummary }: { initialSummary?: ConnectionS
     <main className={styles.layout}>
       <div className={styles.introduction}>
         <h1>연결한 독서노트</h1>
-        <p className={styles.introDescription}>독서노트가 모여 있는 Notion 주소를 하나씩 추가하세요.</p>
-        <div className={styles.connectionStatus}>
-          <span className={styles.connectionLabel}>Notion</span>
-          <span className={styles.connectionValue} data-status={summary.connection}>
-            <StatusMark tone={connected ? 'success' : connectionExpired ? 'warning' : 'off'} />
-            {connected ? '연결됨' : connectionExpired ? '연결 만료' : '연결 전'}
+        {connected && <div className={styles.pickerConnection}>
+          <span className={styles.connectionValue} data-status="connected">
+            <StatusMark tone="success" />Notion 연결됨
           </span>
-        </div>
+          <button type="button" className={styles.textButton} disabled={busy || isReading}
+            onClick={disconnect}>연결 해제</button>
+        </div>}
       </div>
 
       <section className={styles.notebook} aria-labelledby="source-heading">
         <h2 id="source-heading" className={styles.screenReaderOnly}>독서노트 추가</h2>
         <div className={styles.notebookSection}>
           {notice && <p className={styles.notice} role="alert">{notice}</p>}
-          <form className={styles.form} onSubmit={addSource}>
-            <label htmlFor="notion-address">독서노트 주소</label>
-            <div className={styles.controls}>
-              <input ref={input} id="notion-address" type="url" inputMode="url" autoComplete="off" maxLength={2048}
-                placeholder="Notion 링크 붙여넣기" disabled={busy || isReading || summary.sources.length >= maximumSources}
-                value={draft} onChange={(event) => setDraft(event.target.value)} />
-              <button className={connectIsPrimary ? undefined : styles.primary}
-                disabled={busy || isReading || !draft.trim() || summary.sources.length >= maximumSources}>주소 추가</button>
-            </div>
-          </form>
+          {connected ? <>
+            <NotionPicker key={summary.questionStorage?.identity} ready={ready} locked={busy || isReading} sources={summary.sources}
+              onSearch={(query, onAccepted) => void submitConnectionAction({
+                action: { action: 'search', query },
+                onAccepted: (response) => onAccepted(response.searchResults ?? []),
+              })} onAdd={(addresses) => void addSelectedSources(addresses)} />
+            <details className={styles.directAdd}>
+              <summary>주소로 직접 추가</summary>
+              <form className={styles.form} onSubmit={addSource}>
+                <label htmlFor="notion-address">독서노트 주소</label>
+                <div className={styles.controls}>
+                  <input ref={input} id="notion-address" type="url" inputMode="url" autoComplete="off" maxLength={2048}
+                    placeholder="Notion 링크 붙여넣기" disabled={busy || isReading || summary.sources.length >= maximumSources}
+                    value={draft} onChange={(event) => setDraft(event.target.value)} />
+                  <button disabled={busy || isReading || !draft.trim() || summary.sources.length >= maximumSources}>주소 추가</button>
+                </div>
+              </form>
+            </details>
+          </> : <div className={styles.pickerConnectPrompt}>
+            <p className={styles.introDescription}>{connectionExpired ? 'Notion을 다시 연결하면 내 독서노트를 고를 수 있어요.'
+              : 'Notion을 연결하고 분석할 독서노트를 골라 주세요.'}</p>
+            <button className={styles.primary} type="button" disabled={busy}
+              onClick={() => void submitConnectionAction({ action: { action: 'connect', ...returnTo } })}>Notion 연결하기</button>
+          </div>}
           <p className={styles.activity}>{activity}</p>
           <p className={styles.screenReaderOnly} role="status">{announcement}</p>
         </div>
 
-        <div className={styles.notebookSection}>
+        {connected && <div className={styles.notebookSection}>
           <div className={styles.listHeader}>
             <h3>추가한 주소</h3>
             <span className={styles.sourceCount}>{summary.sources.length} / {maximumSources}</span>
@@ -139,18 +159,10 @@ export function SourcesScreen({ initialSummary }: { initialSummary?: ConnectionS
               접근을 확인한 독서노트 주소가 없어요.{hasTemporaryFailure && ' 일시 오류가 난 주소는 ‘다시 확인’을 눌러 주세요.'}
               {hasAccessDenial && ' 권한이 부족한 주소는 ‘Notion 다시 승인’을 눌러 주세요.'}
             </p>}
-            {connected && hasPendingSources && !busy && <button type="button" onClick={() => void submitConnectionAction({
+            {hasPendingSources && !busy && <button type="button" onClick={() => void submitConnectionAction({
               action: { action: 'verify-pending' },
             })}>대기 중인 주소 확인</button>}
           </>}
-        </div>
-
-        {!connected && <div className={styles.connectionAction} data-primary={connectIsPrimary}>
-          {connectionExpired && <p className={styles.description}>Notion 연결이 만료됐어요. 다시 연결해 주세요.</p>}
-          <button className={connectIsPrimary ? styles.primary : undefined} type="button" disabled={busy}
-            onClick={() => void submitConnectionAction({ action: { action: 'connect', ...returnTo } })}>
-            {connectionExpired ? 'Notion 다시 연결' : hasSources ? 'Notion 연결하고 확인' : 'Notion 연결'}
-          </button>
         </div>}
         {connected && hasSources && <ReadingPanel ended={ended} hasResult={Boolean(latest)} scopeChanged={scopeChanged(summary.latestScope)} isReading={isReading}
           startEnabled={startEnabled} startReason={startReason} onStart={startReading} />}

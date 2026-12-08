@@ -51,6 +51,19 @@ export function persistConnections() {
   saveConnections(sessions.values());
 }
 
+// 앱의 연결만 해제한다. 이전 주소·분석·질문 기록은 새 계정에서 복원할 수 없다.
+export function disconnectSession(session: NotionSession) {
+  const previous = { ...session };
+  Object.assign(session, {
+    tokens: undefined, clientInformation: undefined, discovery: undefined, authorization: undefined,
+    sources: [], latestReading: undefined, reading: undefined, reconnect: false, credentialRevision: randomUUID(),
+  });
+  try { persistConnections(); } catch (error) {
+    Object.assign(session, previous);
+    throw error;
+  }
+}
+
 function activeSessionIdentifiers() {
   const now = Date.now();
   return new Set([...sessions.values()].filter((session) => session.expiresAt > now).map((session) => session.identifier));

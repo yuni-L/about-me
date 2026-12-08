@@ -2,6 +2,7 @@
 // 가상 상태로 앱 서버를 띄우고, 설치된 Chrome으로 PC 1280·모바일 390에서 홈·독서노트 관리·질문·질문 기록을 확인한다.
 import { createReport, launchBrowser } from './support/browser.mjs';
 import { startServer } from './support/server.mjs';
+import { runPickerSuite } from './picker.suite.mjs';
 import { runHomeSuite } from './home.suite.mjs';
 import { runAskSuite } from './ask.suite.mjs';
 import { runHistorySuite } from './history.suite.mjs';
@@ -17,7 +18,7 @@ try {
   // Chrome이 없어 브라우저를 열지 못해도 아래 finally에서 띄운 서버를 반드시 끈다.
   server = await startServer({ port });
   browser = await launchBrowser();
-  for (const suite of [runHomeSuite, runAskSuite, runHistorySuite]) await suite({ browser, report, server });
+  for (const suite of [runHomeSuite, runPickerSuite, runAskSuite, runHistorySuite]) await suite({ browser, report, server });
   await server.stop();
   server = await startServer({ port, basePath: '/about-me' });
   await runBasePathSuite({ browser, report, server });

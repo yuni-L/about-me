@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import type { Discovery, DiscoveryEvidence, ReadingIssue, ReadingResult, ReadingStatus } from './reading-contract';
 import type { ConnectionSummary } from './source';
 import type { DiscoveryActions } from './discovery-contract';
@@ -109,6 +110,7 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
             <ReadingButton isReading={false} hasResult={false} startEnabled={startEnabled} onStart={onStart} onCancel={onCancel} />
             <Link className={styles.barLink} href="/sources">독서노트 관리</Link>
           </> : <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">독서노트 연결하기</Link>}
+          <Link className={styles.barLink} href="/demo">예시 독서노트로 둘러보기</Link>
         </div>
       </div>}
     </main>
@@ -117,8 +119,10 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
 
 // 반복 관심사(근거 노트 수)와 생각의 흐름(날짜가 확인된 감상)을 나눠 보여준다. 원문 링크는 실제로 읽은 노트 주소만 쓴다.
 // 결과 뒤에 출처가 모두 삭제된 근거 노트가 하나라도 있는 발견에는 그 사실을 표시한다.
-function DiscoveryContent({ result, discoveries, removedSources, actions }: {
+// 예시 둘러보기(/demo)는 cardActions로 카드 아래 동작을 바꿔, 서버를 부르는 이어 묻기·비교 링크 대신 저장된 비교를 연다.
+export function DiscoveryContent({ result, discoveries, removedSources, actions, cardActions }: {
   result: ReadingResult; discoveries: Discovery[]; removedSources: string[]; actions?: Record<string, DiscoveryActions>;
+  cardActions?: (discovery: Discovery) => ReactNode;
 }) {
   const notesById = new Map(result.notes.map((note) => [note.identifier, note]));
   const removed = new Set(removedSources);
@@ -156,7 +160,7 @@ function DiscoveryContent({ result, discoveries, removedSources, actions }: {
               </summary>
               <p className={styles.findingSummary}>{discovery.summary}</p>
               <EvidenceList evidence={discovery.evidence} label={discovery.title + ' 근거 기록'} />
-              <DiscoveryCardActions discoveryId={discovery.discoveryId} actions={actions} />
+              {cardActions ? cardActions(discovery) : <DiscoveryCardActions discoveryId={discovery.discoveryId} actions={actions} />}
             </details>
           </li>)}
         </ul>
@@ -168,7 +172,7 @@ function DiscoveryContent({ result, discoveries, removedSources, actions }: {
           {discovery.includesRemoved && <p className={styles.removedNote}>{removedSourceNote}</p>}
           <p className={styles.findingSummary}>{discovery.summary}</p>
           <EvidenceList evidence={discovery.evidence} label={discovery.title + ' 시점별 기록'} timeline />
-          <DiscoveryCardActions discoveryId={discovery.discoveryId} actions={actions} />
+          {cardActions ? cardActions(discovery) : <DiscoveryCardActions discoveryId={discovery.discoveryId} actions={actions} />}
         </article>)}
       </section>}
     </div>;

@@ -688,3 +688,42 @@
   cursor: pointer;
 }
 .directAdd .form { margin-top: 4px; }
+
+/* 예시 둘러보기(/demo): 화면 위에 고정한 안내 띠, 미리 받은 질문 칩, 카드 안 근거 비교. */
+.demoBanner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 16px;
+  padding: 8px 16px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--accent-line);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+.demoBanner p { margin: 0; font-weight: 700; }
+.demoBannerLink { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 700; text-decoration: underline; }
+.demoQuestions { display: grid; gap: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.demoQuestions h2 { margin: 0; font-size: var(--t-h2); }
+.demoChips { display: flex; flex-wrap: wrap; gap: 8px; }
+.demoChip {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: .9rem;
+  text-align: start;
+  cursor: pointer;
+}
+.demoChip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.demoComparison { display: grid; gap: 12px; }
+@media (max-width: 760px) {
+  .demoChip { width: 100%; }
+}

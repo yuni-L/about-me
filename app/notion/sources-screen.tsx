@@ -131,6 +131,7 @@ export function SourcesScreen({ initialSummary }: { initialSummary?: ConnectionS
               : 'Notion을 연결하고 분석할 독서노트를 골라 주세요.'}</p>
             <button className={styles.primary} type="button" disabled={busy}
               onClick={() => void submitConnectionAction({ action: { action: 'connect', ...returnTo } })}>Notion 연결하기</button>
+            <Link className={styles.barLink} href="/demo">예시 독서노트로 둘러보기</Link>
           </div>}
           <p className={styles.activity}>{activity}</p>
           <p className={styles.screenReaderOnly} role="status">{announcement}</p>

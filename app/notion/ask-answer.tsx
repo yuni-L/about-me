@@ -35,9 +35,10 @@ function noteName(note?: AnswerNote) {
   return note?.title || (note?.date ? formatDate(note.date) + ' 노트' : '노트');
 }
 
-function SourceLink({ note, label }: { note?: AnswerNote; label: string }) {
-  if (!note?.address.startsWith('https://')) return <span>{label}</span>;
-  return <a href={note.address} target="_blank" rel="noopener noreferrer">{label}</a>;
+// 열 수 있는 원문 주소가 있을 때만 '원문 열기' 링크로, 없으면(예시 노트 등) 노트 이름만 보여준다.
+function SourceLink({ note, name }: { note?: AnswerNote; name: string }) {
+  if (!note?.address.startsWith('https://')) return <span>{name}</span>;
+  return <a href={note.address} target="_blank" rel="noopener noreferrer">{name} 원문 열기</a>;
 }
 
 // 검증된 인용 목록. 세 형식이 같은 방식으로 출처를 보여준다.
@@ -49,7 +50,7 @@ function Citations({ citations, notes }: { citations: AnswerCitation[]; notes: N
       return <li key={citation.note}>
         <span className={styles.findingDate}>{note?.date ? formatDate(note.date) : '날짜 미상'}</span>
         {citation.quote && <q>{citation.quote}</q>}
-        <SourceLink note={note} label={noteName(note) + ' 원문 열기'} />
+        <SourceLink note={note} name={noteName(note)} />
       </li>;
     })}
   </ol>;
@@ -76,7 +77,7 @@ export function ComparisonAnswer({ answer, notes }: { answer: Extract<AnswerView
         const note = notes.get(column.note);
         return <li key={column.note}>
           <span className={styles.findingDate}>{note?.date ? formatDate(note.date) : '날짜 미상'}</span>
-          <SourceLink note={note} label={column.label + ' 원문 열기'} />
+          <SourceLink note={note} name={column.label} />
         </li>;
       })}
     </ul>
@@ -96,7 +97,7 @@ function TimelineAnswer({ answer, notes }: { answer: Extract<AnswerView, { forma
       return { key: point.note, date: point.date, content: <>
         <span>{point.perspective}</span>
         {quote && <q>{quote}</q>}
-        <SourceLink note={note} label={noteName(note) + ' 원문 열기'} />
+        <SourceLink note={note} name={noteName(note)} />
       </> };
     })} />
     <Citations citations={answer.citations.filter((citation) => !pointNotes.has(citation.note))} notes={notes} />

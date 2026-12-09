@@ -78,6 +78,45 @@ export async function runDemoSuite({ browser, report, server }) {
         check('[예시 질문 ' + (index + 1) + '] ' + label.replace('이 답변은 ', '').replace(' 보여 드려요', ''),
           await chips.nth(index).getAttribute('aria-pressed') === 'true' && (await panel.innerText()).includes(label) && await shape(panel));
       }
+      // 칩을 누르면 답변 제목이 고정 띠 바로 아래로 오고 포커스를 받는다. 이미 보이는 답도 다시 시작으로 맞춘다.
+      const revealed = async () => page.evaluate(() => {
+        const heading = document.querySelector('section[class*=answer] h2');
+        const bannerBottom = document.querySelector('[role=note]').getBoundingClientRect().bottom;
+        const top = heading.getBoundingClientRect().top;
+        const atEnd = Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight;
+        return { top, bannerBottom, atEnd, focused: document.activeElement === heading };
+      });
+      const atStart = ({ top, bannerBottom, atEnd, focused }) => focused && top >= bannerBottom - 1 && (top <= bannerBottom + 40 || atEnd);
+      for (let index = 0; index < 3; index++) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await chips.nth(index).click();
+        await page.waitForTimeout(900);
+        const state = await revealed();
+        check('[예시 질문 ' + (index + 1) + '] 칩을 누르면 답변 제목이 띠 아래 화면 위쪽에 오고 포커스 이동', atStart(state), JSON.stringify(state));
+      }
+      await page.mouse.wheel(0, -200);
+      await page.waitForTimeout(300);
+      await chips.nth(2).click();
+      await page.waitForTimeout(900);
+      check('[예시 질문] 같은 칩을 다시 누르면 다시 답변 시작으로 맞춤', atStart(await revealed()), JSON.stringify(await revealed()));
+      // 답 끝의 '↑ 다른 질문 고르기': 질문 칩 줄로 돌아가 지금 선택된 칩에 포커스를 둔다.
+      await page.getByRole('button', { name: '↑ 다른 질문 고르기' }).click();
+      await page.waitForTimeout(900);
+      const back = await page.evaluate(() => {
+        const row = document.querySelector('[class*=demoChips]');
+        const bannerBottom = document.querySelector('[role=note]').getBoundingClientRect().bottom;
+        const pressed = [...row.querySelectorAll('button')].map((button) => button.getAttribute('aria-pressed'));
+        return { top: row.getBoundingClientRect().top, scrollY: window.scrollY, maxScroll: document.documentElement.scrollHeight - innerHeight, bannerBottom, pressed, focusedIndex: [...row.querySelectorAll('button')].indexOf(document.activeElement) };
+      });
+      check("[예시 질문] '↑ 다른 질문 고르기'를 누르면 칩 줄이 띠 아래로 오고 선택된 칩에 포커스",
+        back.top >= back.bannerBottom - 1 && (back.top <= back.bannerBottom + 40 || back.scrollY >= back.maxScroll - 1) && back.focusedIndex === 2
+        && back.pressed.join() === 'false,false,true', JSON.stringify(back));
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await chips.nth(0).click();
+      await page.waitForTimeout(60);
+      check('[예시 질문] 움직임 줄이기 설정이면 애니메이션 없이 바로 이동', atStart(await revealed()), JSON.stringify(await revealed()));
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
       check('[예시 질문] 답변에도 원문 링크가 없음', await page.locator('a[target=_blank]').count() === 0 && !(await text()).includes('원문 열기'));
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

@@ -12,10 +12,11 @@ const formatLabels: Record<AnswerView['format'], string> = {
 };
 // 사용자가 쓴 질문을 제목으로 두고, 선택된 형식을 작게 알린 뒤 등록된 컴포넌트 3개 중 하나로만 그린다.
 // 제목이 접힌 기록의 요약(summary)에 있으면 question 없이 그 제목을 이름으로 쓴다.
-export function AnswerPanel({ id, question, answer, note }: { id: string; question?: string; answer: AnswerView; note?: ReactNode }) {
+// focusHeading이면 제목에 tabIndex=-1을 줘, 답을 연 화면이 제목으로 포커스를 옮길 수 있게 한다.
+export function AnswerPanel({ id, question, answer, note, focusHeading = false }: { id: string; question?: string; answer: AnswerView; note?: ReactNode; focusHeading?: boolean }) {
   const notes = new Map(answer.notes.map((note) => [note.id, note]));
   return <section className={styles.answer} aria-labelledby={'answer-' + id}>
-    {question !== undefined && <h2 id={'answer-' + id} className={styles.answerQuestion}>{question}</h2>}
+    {question !== undefined && <h2 id={'answer-' + id} className={styles.answerQuestion} tabIndex={focusHeading ? -1 : undefined}>{question}</h2>}
     {note}
     <p className={styles.answerFormat}>{formatLabels[answer.format]}{answer.insufficient && <span className={styles.answerInsufficient}>근거 부족</span>}</p>
     {answer.format === 'text' && <TextAnswer answer={answer} notes={notes} />}

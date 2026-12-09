@@ -49,8 +49,7 @@ async function sampleIntro(page, timeout = 12_000) {
       bar: document.querySelector('[class*=summaryBar]')?.innerText ?? '',
       results: document.querySelectorAll('[class*=interestList] > li').length,
       banner: Boolean(document.querySelector('[role=note]')),
-      skip: [...document.querySelectorAll('[role=note] button')].some((button) => button.innerText === '건너뛰기'),
-    })).catch(() => ({ bar: '', results: 0, banner: false, skip: false }));
+    })).catch(() => ({ bar: '', results: 0, banner: false }));
     for (const text of introOrder) if (state.bar.includes(text) && !order.includes(text)) order.push(text);
     if (state.results > 0) { finished = true; break; }
     await page.waitForTimeout(60);
@@ -58,7 +57,7 @@ async function sampleIntro(page, timeout = 12_000) {
   return { order, finished, elapsed: Date.now() - started };
 }
 
-// 버튼으로 들어올 때만 재연: 단계 순서·시간·고정 띠·건너뛰기·서버 요청 0건, 직접 주소·새로고침은 결과 바로 표시, 움직임 줄이기는 짧게.
+// 버튼으로 들어올 때만 재연: 단계 순서·시간·고정 띠·서버 요청 0건, 직접 주소·새로고침은 결과 바로 표시, 움직임 줄이기는 짧게.
 async function checkDemoIntro({ browser, origin, view, check }) {
   const openHome = async ({ reducedMotion } = {}) => {
     const context = await newContext({ browser, origin, view });
@@ -79,25 +78,13 @@ async function checkDemoIntro({ browser, origin, view, check }) {
     const steps = await sampleIntro(page);
     check('[예시 진입 재연] 연결 확인 → 연결됨 → 주소 확인 → 분석 시작 → 목록·본문·발견 순서', steps.order.join('>') === introOrder.join('>'), steps.order.join('>'));
     check('[예시 진입 재연] 8초 안에 발견 화면에 도착', steps.finished && steps.elapsed < 8500, steps.elapsed + 'ms');
-    check('[예시 진입 재연] 재연 중에도 상단 예시 띠와 건너뛰기', bannerDuringIntro.includes('예시 독서노트를 실제로 분석한 결과예요') && bannerDuringIntro.includes('건너뛰기'));
-    check('[예시 진입 재연] 도착 후 건너뛰기 버튼은 사라짐', await page.getByRole('button', { name: '건너뛰기' }).count() === 0);
+    check('[예시 진입 재연] 재연 중에도 상단 예시 띠 유지, 건너뛰기 버튼 없음', bannerDuringIntro.includes('예시 독서노트를 실제로 분석한 결과예요') && !bannerDuringIntro.includes('건너뛰기'));
     check('[예시 진입 재연] 서버 API 요청 0건', requests.length === 0, requests.join(', '));
     // 새로고침하면 재연하지 않고 결과를 바로 보여 준다.
     await page.reload();
     await page.waitForLoadState('networkidle');
     check('[예시 진입 재연] 새로고침하면 재연 없이 결과 바로 표시',
-      await page.locator('[class*=interestList] > li').count() === 3 && await page.getByRole('button', { name: '건너뛰기' }).count() === 0);
-    await context.close();
-  }
-  {
-    const { context, page } = await openHome();
-    await page.getByRole('link', { name: '예시 독서노트로 둘러보기' }).click();
-    await page.waitForURL(origin + '/demo');
-    await page.getByRole('button', { name: '건너뛰기' }).click();
-    await page.waitForTimeout(200);
-    const text = await page.evaluate(() => document.body.innerText);
-    check('[예시 진입 재연] 건너뛰기를 누르면 바로 발견 화면', await page.locator('[class*=interestList] > li').count() === 3
-      && !introOrder.some((step) => text.includes(step)) && await page.getByRole('button', { name: '건너뛰기' }).count() === 0);
+      await page.locator('[class*=interestList] > li').count() === 3 && !(await page.evaluate(() => document.body.innerText)).includes('연결 상태 확인 중'));
     await context.close();
   }
   {
@@ -115,7 +102,7 @@ async function checkDemoIntro({ browser, origin, view, check }) {
     await page.waitForLoadState('networkidle');
     const text = await page.evaluate(() => document.body.innerText);
     check('[예시 진입 재연] 주소로 직접 들어오면 재연 없이 결과 바로 표시', await page.locator('[class*=interestList] > li').count() === 3
-      && !text.includes('연결 상태 확인 중') && await page.getByRole('button', { name: '건너뛰기' }).count() === 0);
+      && !text.includes('연결 상태 확인 중'));
     await context.close();
   }
 }

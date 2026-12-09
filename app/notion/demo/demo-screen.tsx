@@ -12,12 +12,10 @@ import { actionProgress, connectionCheckingText } from '../use-notion-connection
 import styles from '../settings.module.css';
 
 // 예시 둘러보기 화면 위에 고정하는 안내 띠. 스크롤 도우미(revealStart)가 data-sticky-banner로 높이를 읽는다.
-// 진입 재연 중에는 건너뛰기 버튼을 함께 둔다.
-export function DemoBanner({ onSkip }: { onSkip?: () => void }) {
+export function DemoBanner() {
   return <div className={styles.demoBanner} role="note" data-sticky-banner>
     <p>예시 독서노트를 실제로 분석한 결과예요</p>
     <Link className={styles.demoBannerLink} href="/sources">내 노션 연결하기</Link>
-    {onSkip && <button type="button" className={styles.demoBannerLink + ' ' + styles.demoSkip} onClick={onSkip}>건너뛰기</button>}
   </div>;
 }
 
@@ -72,7 +70,7 @@ function useReplay(total: number) {
 }
 
 // 예시 발견 홈. 실제 발견 홈 화면을 그대로 쓰고, 질문은 /demo/ask, 다시 분석은 재연으로 바꾼다. 원문 링크와 독서노트 관리는 없다.
-// 빈 홈·독서노트 관리의 버튼으로 들어왔을 때만 연결부터 분석까지의 진행을 재연한 뒤 발견을 보여 준다(건너뛰기 가능).
+// 빈 홈·독서노트 관리의 버튼으로 들어왔을 때만 연결부터 분석까지의 진행을 재연한 뒤 발견을 보여 준다(요약 바의 취소를 누르면 바로 발견으로 간다).
 export function DemoScreen({ result, comparisons }: Pick<DemoData, 'result' | 'comparisons'>) {
   const replay = useReplay(result.notes.length);
   const [intro, setIntro] = useState(false);
@@ -107,7 +105,7 @@ export function DemoScreen({ result, comparisons }: Pick<DemoData, 'result' | 'c
       replay.stop();
       setEnded('분석을 취소했어요. 예시 발견은 그대로예요.');
     }}
-    variant={{ banner: <DemoBanner onSkip={intro ? skip : undefined} />, home: '/demo', ask: '/demo/ask', startNote: '예시에서는 미리 받은 분석 결과를 보여 드려요',
+    variant={{ banner: <DemoBanner />, home: '/demo', ask: '/demo/ask', startNote: '예시에서는 미리 받은 분석 결과를 보여 드려요',
       cardActions: (discovery) => <DemoComparisonToggle discovery={discovery} comparison={discovery.discoveryId ? comparisons[discovery.discoveryId] : undefined} /> }} />;
 }
 

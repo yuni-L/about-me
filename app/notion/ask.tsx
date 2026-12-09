@@ -10,7 +10,7 @@ import { AskProgress, applyEvent, progressAnnouncement } from './ask-progress';
 import type { AskTrace } from './ask-progress';
 import type { DiscoveryContext } from './discovery-contract';
 import type { AskEvent, AskReadiness } from './question-contract';
-import { maximumQuestionLength, questionConnectionHeader } from './question-contract';
+import { demoRemainingHeader, maximumQuestionLength, questionConnectionHeader } from './question-contract';
 import styles from './settings.module.css';
 import { clearObsoleteQuestionStorage, questionDisconnectKey, questionNoteKey, questionStorageKey, removeQuestionStorage } from './question-storage';
 import { appPath } from './base-path';
@@ -120,8 +120,9 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
   // 첫 렌더 뒤에 이 브라우저의 질문 기록을 복원한다. 연결 값이 없으면 이 기능의 기록을 모두, 있으면 다른 연결의 기록을 지운다.
   // 연결이 살아 있으면 질문할 수 없는 상태여도 기록 목록(삭제·모두 지우기)은 보여준다.
   // 답을 기다리던 질문은 질문할 수 있을 때만 입력칸에 되돌리고, 진행 중이던 질문은 다시 보내지 않고 멈췄다고 알린다.
+  // 예시 화면은 예시 기록만 다루고, 실제 연결의 기록을 정리(삭제)하지 않는다.
   useEffect(() => {
-    clearObsoleteQuestionStorage(storageIdentity);
+    if (!demo) clearObsoleteQuestionStorage(storageIdentity);
     if (!storageIdentity) return;
     const record = readRecord(storageIdentity);
     if (!record) return;
@@ -237,7 +238,7 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
         cache: 'no-store', referrerPolicy: 'same-origin', signal: current.signal,
       });
       // 예시 질문은 서버가 알려 준 남은 횟수로 맞춘다.
-      const left = Number(response.headers.get('x-about-me-demo-remaining') ?? NaN);
+      const left = Number(response.headers.get(demoRemainingHeader) ?? NaN);
       if (demo && Number.isInteger(left)) setRemaining(left);
       if (!response.ok || !response.body) {
         const failure = await response.json().catch(() => undefined) as { message?: string; connectionInvalidated?: boolean; discoveryUnavailable?: boolean; demoLimit?: boolean } | undefined;
@@ -275,8 +276,8 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
           setState({ phase: 'answered', entryId: entry.id, trace });
           setQuestion('');
         } else if (askEvent.type === 'error') {
-          // 서버·Claude 실패로 답하지 못한 예시 질문은 서버가 횟수를 돌려준다.
-          if (demo) setRemaining((current) => current === undefined ? current : current + 1);
+          // 서버·Claude 실패로 답하지 못한 예시 질문은 서버가 횟수를 돌려주고 돌려준 뒤의 남은 횟수를 함께 보낸다.
+          if (demo && askEvent.remaining !== undefined) setRemaining(askEvent.remaining);
           if (askEvent.connectionInvalidated) disconnect(askEvent.message);
           else if (askEvent.discoveryUnavailable) returnToFreeQuestion();
           else fail(askEvent.message);

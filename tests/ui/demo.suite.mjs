@@ -211,6 +211,12 @@ function fakeDemoAsk({ context, remaining }) {
         json: { message: '예시 질문 횟수를 다 썼어요. 내 노션을 연결하면 계속 물어볼 수 있어요', demoLimit: true } });
     }
     remaining.value -= 1;
+    // 서버 실패: 서버가 돌려준 뒤의 남은 횟수를 오류 이벤트에 실어 보낸다.
+    if (route.request().postDataJSON().question === '실패할 질문') {
+      remaining.value += 1;
+      return route.fulfill({ status: 200, headers: { 'content-type': 'application/x-ndjson', 'x-about-me-demo-remaining': String(remaining.value - 1) },
+        body: JSON.stringify({ type: 'error', message: '답변 서비스에서 오류가 났어요. 다시 질문해 주세요.', remaining: remaining.value }) + '\n' });
+    }
     const answer = { format: 'text', insufficient: false, paragraphs: ['쉼을 지키는 쪽으로 생각이 모였어요.'], citations: [{ note: 'demo-note-20' }],
       notes: [{ id: 'demo-note-20', title: '번아웃 이후 — 오재경', date: '2025-12-14', address: '' }] };
     const events = [{ type: 'stage', stage: 'search' }, { type: 'selected', notes: [{ id: 'demo-note-20', title: '번아웃 이후 — 오재경', date: '2025-12-14' }] },
@@ -227,11 +233,18 @@ async function checkDemoAsk({ browser, origin, view, check }) {
   const apiRequests = apiRecorder(context);
   const remaining = { value: 2 };
   const asks = fakeDemoAsk({ context, remaining });
+  // 실제 연결의 질문 기록이 있는 브라우저로 예시 질문 화면을 연다.
+  const realKey = 'about-me-ask:v3:real-connection';
+  await context.addInitScript((key) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ entries: [] }));
+  }, realKey);
   try {
     const page = await context.newPage();
     await page.goto(origin + '/demo/ask');
     await page.waitForLoadState('networkidle');
     const text = () => page.evaluate(() => document.body.innerText);
+    await page.waitForTimeout(300);
+    check('[예시 질문] 실제 연결의 질문 기록을 지우지 않음', await page.evaluate((key) => localStorage.getItem(key) !== null, realKey));
     check('[예시 질문] 고정 띠, 입력창, 질문 버튼, 남은 횟수 5/5',
       await page.getByRole('note').count() === 1 && await page.locator('textarea#ask-question').count() === 1
       && await page.getByRole('button', { name: '질문하기' }).count() === 1 && (await text()).includes('예시 자유 질문 남은 횟수 5/5'));
@@ -286,14 +299,20 @@ async function checkDemoAsk({ browser, origin, view, check }) {
     await page.getByRole('button', { name: '질문하기' }).click();
     await page.getByText('쉼을 지키는 쪽으로 생각이 모였어요.').waitFor({ timeout: 8000 }).catch(() => undefined);
     check('[예시 자유 질문] 예시 질문 API로 보내 답을 기록 맨 위에 보여 줌',
-      asks.length === 1 && asks[0].question === '요즘 쉼에 대해 어떻게 생각해?'
+      asks.length >= 1 && asks[0].question === '요즘 쉼에 대해 어떻게 생각해?'
       && (await page.locator('[class*=askHistoryList] > li').first().innerText()).includes('쉼을 지키는 쪽으로 생각이 모였어요.'));
     check('[예시 자유 질문] 남은 횟수를 서버 값으로 표시', (await text()).includes('예시 자유 질문 남은 횟수 1/5'));
-    await input.fill('두 번째 질문');
+    await input.fill('실패할 질문');
     await page.getByRole('button', { name: '질문하기' }).click();
+    await page.getByText('답변 서비스에서 오류가 났어요').waitFor({ timeout: 8000 }).catch(() => undefined);
+    check('[예시 자유 질문] 실패하면 서버가 돌려준 남은 횟수로 표시', (await text()).includes('예시 자유 질문 남은 횟수 1/5'));
+    // 실패 뒤에는 제출 버튼이 '다시 묻기'가 되므로 폼의 제출 버튼으로 보낸다.
+    const submitButton = page.locator('form button[type=submit]');
+    await input.fill('두 번째 질문');
+    await submitButton.click();
     await page.getByText('예시 자유 질문 남은 횟수 0/5').waitFor({ timeout: 8000 }).catch(() => undefined);
     await input.fill('세 번째 질문');
-    await page.getByRole('button', { name: '질문하기' }).click();
+    await submitButton.click();
     const limitAlert = page.getByRole('alert').filter({ hasText: '예시 질문 횟수를 다 썼어요' });
     await limitAlert.waitFor({ timeout: 8000 }).catch(() => undefined);
     check('[예시 자유 질문] 횟수를 다 쓰면 안내와 내 노션 연결하기',

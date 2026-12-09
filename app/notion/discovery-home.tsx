@@ -39,13 +39,23 @@ export function DiscoveryHome({ initialSummary }: { initialSummary?: ConnectionS
 // 원래 버튼이 조금이라도 보이면 바로 숨겨 두 버튼이 동시에 보이지 않게 한다. 고정 띠가 있으면 그 바로 아래에 둔다.
 function useStickyAsk({ target, enabled }: { target: RefObject<HTMLAnchorElement | null>; enabled: boolean }) {
   const [state, setState] = useState({ visible: false, top: 12 });
+  // 고정 띠는 화면 폭에 따라 높이가 바뀔 수 있어, 높이가 바뀔 때마다 다시 재고 관찰을 새로 만든다.
+  const [bannerHeight, setBannerHeight] = useState(0);
+  useEffect(() => {
+    const banner = document.querySelector<HTMLElement>('[data-sticky-banner]');
+    if (!banner) return;
+    const measure = () => setBannerHeight(banner.offsetHeight);
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(banner);
+    return () => resize.disconnect();
+  }, []);
   useEffect(() => {
     const element = target.current;
     if (!enabled || !element) {
       setState((current) => current.visible ? { ...current, visible: false } : current);
       return;
     }
-    const bannerHeight = document.querySelector<HTMLElement>('[data-sticky-banner]')?.offsetHeight ?? 0;
     const top = bannerHeight + 12;
     // 고정 띠에 가려진 부분은 화면 밖으로 본다.
     const observer = new IntersectionObserver(([entry]) => {
@@ -54,7 +64,7 @@ function useStickyAsk({ target, enabled }: { target: RefObject<HTMLAnchorElement
     }, { rootMargin: -bannerHeight + 'px 0px 0px 0px' });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [target, enabled]);
+  }, [target, enabled, bannerHeight]);
   return state;
 }
 

@@ -41,6 +41,14 @@ export async function checkStickyAsk({ page, check, label, askPath }) {
   check(label + ' 원래 버튼이 화면 밖이면 오른쪽 위에 같은 링크·문구로 표시(띠 아래)', away.scrollable && !away.originalVisible && away.stickyVisible
     && away.stickyText === '독서노트에 질문하기' && away.stickyHref === askPath && away.mainHref === askPath
     && away.stickyRightGap >= 0 && away.stickyRightGap <= 24 && away.stickyTop >= away.bannerBottom && away.stickyTop <= away.bannerBottom + 24, JSON.stringify(away));
+  // 화면 폭이 바뀌어 고정 띠 높이가 달라져도 고정 버튼은 띠 아래에 있다.
+  await page.setViewportSize({ width: original.width > 400 ? 1024 : 320, height: 420 });
+  await page.waitForTimeout(250);
+  const resized = await state();
+  check(label + ' 화면 폭이 바뀌어도 띠 아래·오른쪽 위 유지', !resized.stickyVisible || (resized.stickyTop >= resized.bannerBottom && resized.stickyTop <= resized.bannerBottom + 24),
+    JSON.stringify(resized));
+  await page.setViewportSize({ width: original.width, height: 420 });
+  await page.waitForTimeout(150);
   for (let y = 600; y >= 0; y -= 30) {
     await page.evaluate((top) => window.scrollTo(0, top), y);
     await page.waitForTimeout(60);

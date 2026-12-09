@@ -74,21 +74,11 @@ async function checkDemoIntro({ browser, origin, view, check }) {
     await page.getByRole('link', { name: '예시 독서노트로 둘러보기' }).click();
     await page.waitForURL(origin + '/demo');
     context.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(new URL(request.url()).pathname); });
-    await page.getByRole('note').waitFor({ timeout: 5000 }).catch(() => undefined);
-    const duringIntro = await page.evaluate(() => ({
-      banner: document.querySelector('[role=note]')?.innerText ?? '',
-      bannerControls: document.querySelectorAll('[role=note] a, [role=note] button').length,
-      cancel: [...document.querySelectorAll('main button')].some((button) => button.innerText.trim() === '취소'),
-    }));
+    const bannerDuringIntro = await page.getByRole('note').innerText();
     const steps = await sampleIntro(page);
     check('[예시 진입 재연] 연결 확인 → 연결됨 → 주소 확인 → 분석 시작 → 목록·본문·발견 순서', steps.order.join('>') === introOrder.join('>'), steps.order.join('>'));
     check('[예시 진입 재연] 8초 안에 발견 화면에 도착', steps.finished && steps.elapsed < 8500, steps.elapsed + 'ms');
-    check('[예시 진입 재연] 재연 중 띠는 문구만 남기고 동작·건너뛰기를 숨김', duringIntro.banner.includes('예시 독서노트 분석 결과') && duringIntro.bannerControls === 0
-      && !duringIntro.banner.includes('건너뛰기'), JSON.stringify(duringIntro));
-    check('[예시 진입 재연] 재연 중 요약 바에 취소 버튼 없음', !duringIntro.cancel, JSON.stringify(duringIntro));
-    check('[예시 진입 재연] 도착하면 띠에 질문하기·내 노션 연결하기가 나타남',
-      await page.getByRole('note').getByRole('link', { name: '독서노트에 질문하기' }).count() === 1
-      && await page.getByRole('note').getByRole('link', { name: '내 노션 연결하기' }).count() === 1);
+    check('[예시 진입 재연] 재연 중에도 상단 예시 띠 유지, 건너뛰기 버튼 없음', bannerDuringIntro.includes('예시 독서노트를 실제로 분석한 결과예요') && !bannerDuringIntro.includes('건너뛰기'));
     check('[예시 진입 재연] 서버 API 요청 0건', requests.length === 0, requests.join(', '));
     // 새로고침하면 재연하지 않고 결과를 바로 보여 준다.
     await page.reload();
@@ -117,25 +107,6 @@ async function checkDemoIntro({ browser, origin, view, check }) {
   }
 }
 
-// 띠는 기존 높이(약 61px) 한 줄을 유지하고, 좁은 화면에서는 문구를 숨겨 두 동작을 한 줄에 둔다.
-async function checkBannerRow({ page, view, check, screen }) {
-  const original = page.viewportSize();
-  for (const width of view.mobile ? [390, 320] : [1280, 1024]) {
-    await page.setViewportSize({ width, height: original.height });
-    await page.waitForTimeout(100);
-    const row = await page.evaluate(() => {
-      const banner = document.querySelector('[role=note]');
-      const [action, link] = [...banner.querySelectorAll('a')].map((element) => element.getBoundingClientRect());
-      const text = banner.querySelector('p').getBoundingClientRect();
-      return { height: Math.round(banner.getBoundingClientRect().height), sameRow: Math.abs((action.top + action.bottom) / 2 - (link.top + link.bottom) / 2) < 3,
-        textVisible: text.width > 2, inside: action.left >= 0 && link.right <= window.innerWidth };
-    });
-    check('[' + screen + ' 띠 ' + width + '] 높이 유지·두 동작 한 줄' + (width <= 520 ? '·문구 숨김' : '·문구 표시'),
-      row.height <= 62 && row.sameRow && row.inside && row.textVisible === (width > 520), JSON.stringify(row));
-  }
-  await page.setViewportSize(original);
-}
-
 const apiRecorder = (context) => {
   const requests = [];
   context.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.method() + ' ' + new URL(request.url()).pathname); });
@@ -151,13 +122,11 @@ async function checkDemoHome({ browser, origin, view, check }) {
     await page.waitForLoadState('networkidle');
     const text = () => page.evaluate(() => document.body.innerText);
 
-    // 고정 띠: 안내 문구, 주 버튼 질문하기(/demo/ask), 글자 링크 내 노션 연결하기. 스크롤해도 화면 맨 위에 남는다.
+    // 고정 띠: 문구와 연결 버튼, 스크롤해도 화면 맨 위에 남는다.
     const banner = page.getByRole('note');
-    check('[예시 띠] 안내 문구, 독서노트에 질문하기(/demo/ask), 내 노션 연결하기(/sources)',
-      (await banner.textContent()).includes('예시 독서노트 분석 결과')
-      && await banner.getByRole('link', { name: '독서노트에 질문하기' }).getAttribute('href') === '/demo/ask'
+    check('[예시 띠] 실제 분석 안내 문구와 내 노션 연결하기(/sources)',
+      (await banner.innerText()).includes('예시 독서노트를 실제로 분석한 결과예요')
       && await banner.getByRole('link', { name: '내 노션 연결하기' }).getAttribute('href') === '/sources');
-    await checkBannerRow({ page, view, check, screen: '/demo' });
     await page.mouse.wheel(0, 1500);
     await page.waitForTimeout(300);
     const bannerBox = await banner.boundingBox();
@@ -172,7 +141,7 @@ async function checkDemoHome({ browser, origin, view, check }) {
     check('[예시 홈] 원문 링크·독서노트 관리·이어 묻기가 없음',
       await page.locator('a[target=_blank]').count() === 0 && !(await text()).includes('원문 열기')
       && await page.getByRole('link', { name: '독서노트 관리' }).count() === 0 && await page.getByRole('link', { name: '이 발견에 이어 묻기' }).count() === 0);
-    check('[예시 홈] 독서노트에 질문하기는 /demo/ask로', await page.locator('main').getByRole('link', { name: '독서노트에 질문하기' }).getAttribute('href') === '/demo/ask');
+    check('[예시 홈] 독서노트에 질문하기는 /demo/ask로', await page.getByRole('link', { name: '독서노트에 질문하기' }).getAttribute('href') === '/demo/ask');
 
     // 근거 비교: 서버 대신 저장된 두 시점 노트를 카드 안에 표로 펼친다.
     const compare = page.getByRole('button', { name: '근거 기록 비교하기' });
@@ -240,12 +209,6 @@ async function checkDemoAsk({ browser, origin, view, check }) {
     await page.goto(origin + '/demo/ask');
     await page.waitForLoadState('networkidle');
     const text = () => page.evaluate(() => document.body.innerText);
-    const banner = page.getByRole('note');
-    check('[예시 질문 띠] 질문하기 자리에 발견 보기(/demo)와 내 노션 연결하기',
-      await banner.getByRole('link', { name: '발견 보기' }).getAttribute('href') === '/demo'
-      && await banner.getByRole('link', { name: '독서노트에 질문하기' }).count() === 0
-      && await banner.getByRole('link', { name: '내 노션 연결하기' }).getAttribute('href') === '/sources');
-    await checkBannerRow({ page, view, check, screen: '/demo/ask' });
     check('[예시 질문] 고정 띠, 입력창, 질문 버튼, 남은 횟수 5/5',
       await page.getByRole('note').count() === 1 && await page.locator('textarea#ask-question').count() === 1
       && await page.getByRole('button', { name: '질문하기' }).count() === 1 && (await text()).includes('예시 자유 질문 남은 횟수 5/5'));

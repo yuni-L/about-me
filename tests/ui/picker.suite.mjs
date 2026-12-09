@@ -47,8 +47,10 @@ export async function runPickerSuite({ browser, report, server }) {
       await page.getByRole('button', { name: '선택한 2개 추가' }).click();
       await results.getByText('추가됨', { exact: true }).last().waitFor();
       await page.waitForFunction(() => document.querySelectorAll('[aria-label="Notion 검색 결과"] input:disabled:checked').length === 3);
+      // 두 번째 추가 요청은 첫 요청이 끝난 뒤 보내므로, 요청이 모두 기록될 때까지 기다린다.
+      for (let waited = 0; waited < 5000 && requests.filter(({ action }) => action === 'add').length < 2; waited += 100) await page.waitForTimeout(100);
       check('Notion 고르기 · 여러 건은 기존 추가 요청 순서대로 제출', JSON.stringify(requests.filter(({ action }) => action === 'add'))
-        === JSON.stringify(searchResults.slice(0, 2).map(({ address }) => ({ action: 'add', address }))));
+        === JSON.stringify(searchResults.slice(0, 2).map(({ address }) => ({ action: 'add', address }))), JSON.stringify(requests));
       const direct = page.getByLabel('독서노트 주소', { exact: true });
       const collapsed = !(await direct.isVisible());
       await page.getByText('주소로 직접 추가', { exact: true }).click();

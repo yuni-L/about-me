@@ -10,6 +10,7 @@ import { ReadingButton, scopeChanged, useReadingControls } from './reading-contr
 import type { ResultScope } from './reading-controls';
 import { Timeline } from './timeline';
 import { useNotionConnection } from './use-notion-connection';
+import { DemoEntryLink } from './demo/demo-entry';
 import styles from './settings.module.css';
 
 // 결과 범위 안내에서 주소 이름 뒤에 붙는 짧은 사유.
@@ -92,9 +93,9 @@ export function DiscoveryScreen({ connected, result, discoveryActions, scope, re
             {!variant && <Link className={styles.summaryTextAction} href="/sources">독서노트 관리</Link>}
           </div>
         </div> : <div className={styles.summaryActions}>
-          {isReading && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={false}
+          {isReading && (reading || !variant) && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={false}
             onStart={onStart} onCancel={onCancel} />}
-          {isReading && <Link className={styles.barLink} href="/sources">독서노트 관리</Link>}
+          {isReading && !variant && <Link className={styles.barLink} href="/sources">독서노트 관리</Link>}
         </div>}
         <p className={styles.screenReaderOnly} role="status">{alert ? '' : status}</p>
       </div>}
@@ -115,7 +116,7 @@ export function DiscoveryScreen({ connected, result, discoveryActions, scope, re
             <ReadingButton isReading={false} hasResult={false} startEnabled={startEnabled} onStart={onStart} onCancel={onCancel} />
             <Link className={styles.barLink} href="/sources">독서노트 관리</Link>
           </> : <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">독서노트 연결하기</Link>}
-          <Link className={styles.barLink} href="/demo">예시 독서노트로 둘러보기</Link>
+          <DemoEntryLink />
         </div>
       </div>}
     </main>

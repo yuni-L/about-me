@@ -731,3 +731,4 @@
 
 .demoPresets { display: grid; gap: 8px; }
 .demoRemaining { margin: 0; color: var(--sub); font-size: var(--t-xs); }
+.demoSkip { padding: 0 4px; border: 0; background: none; font: inherit; cursor: pointer; }

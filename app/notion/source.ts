@@ -3,6 +3,9 @@ import type { ReadingIssue, ReadingResult, ReadingStatus } from './reading-contr
 
 export const maximumSources = 20;
 export const maximumNotionSearchLength = 100;
+export const connectedText = 'Notion 연결됨';
+// 추가한 주소를 모두 확인한 뒤의 요약. 독서노트 관리와 예시 진입 재연이 함께 쓴다.
+export const allSourcesConfirmedText = (count: number) => '독서노트 주소 ' + count + '개 모두 접근 확인';
 export const connectionStorageWarning = '연결 설정을 파일에 보관하지 못했어요. 앱을 다시 열면 이 변경이 사라질 수 있어요.';
 
 export type Source = {

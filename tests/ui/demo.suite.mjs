@@ -18,16 +18,105 @@ export async function runDemoSuite({ browser, report, server }) {
       await page.waitForLoadState('networkidle');
       const entry = page.getByRole('link', { name: '예시 독서노트로 둘러보기' });
       check('[' + path + ' 연결 전] 예시 둘러보기 보조 버튼이 /demo로 연결', await entry.count() === 1 && await entry.getAttribute('href') === '/demo');
-      if (path === '/') {
+      if (path === '/sources') {
         await entry.click();
         await page.waitForURL(origin + '/demo');
-        check('[홈 → 예시] 버튼을 누르면 예시 화면이 열림', await page.getByRole('heading', { name: '독서노트에서 찾은 발견' }).count() === 1);
+        const steps = await sampleIntro(page);
+        check('[독서노트 관리 → 예시] 버튼으로 들어오면 진입 과정을 재연', steps.order.join('>') === introOrder.join('>'), steps.order.join('>'));
       }
       await context.close();
     }
+    await checkDemoIntro({ browser, origin, view, check });
 
     await checkDemoHome({ browser, origin, view, check });
     await checkDemoAsk({ browser, origin, view, check });
+  }
+}
+
+// 재연 단계의 문구 순서(모두 실제 연결·확인·분석 화면의 문구).
+const introOrder = ['연결 상태 확인 중', 'Notion 연결됨', '추가한 독서노트 주소 확인 중', '독서노트 주소 1개 모두 접근 확인', '독서노트 분석 시작하는 중',
+  '목록 읽기', '본문 읽기', '발견 만드는 중'];
+
+// 요약 바의 진행 문구를 짧은 간격으로 읽어 처음 나타난 순서대로 모은다. 발견이 나타나면 멈춘다.
+async function sampleIntro(page, timeout = 12_000) {
+  // 주소가 바뀐 직후에는 아직 이전 화면일 수 있어, 예시 띠가 그려진 뒤부터 읽는다.
+  await page.getByRole('note').waitFor({ timeout: 5000 }).catch(() => undefined);
+  const started = Date.now();
+  const order = [];
+  let finished = false;
+  while (Date.now() - started < timeout) {
+    const state = await page.evaluate(() => ({
+      bar: document.querySelector('[class*=summaryBar]')?.innerText ?? '',
+      results: document.querySelectorAll('[class*=interestList] > li').length,
+      banner: Boolean(document.querySelector('[role=note]')),
+      skip: [...document.querySelectorAll('[role=note] button')].some((button) => button.innerText === '건너뛰기'),
+    })).catch(() => ({ bar: '', results: 0, banner: false, skip: false }));
+    for (const text of introOrder) if (state.bar.includes(text) && !order.includes(text)) order.push(text);
+    if (state.results > 0) { finished = true; break; }
+    await page.waitForTimeout(60);
+  }
+  return { order, finished, elapsed: Date.now() - started };
+}
+
+// 버튼으로 들어올 때만 재연: 단계 순서·시간·고정 띠·건너뛰기·서버 요청 0건, 직접 주소·새로고침은 결과 바로 표시, 움직임 줄이기는 짧게.
+async function checkDemoIntro({ browser, origin, view, check }) {
+  const openHome = async ({ reducedMotion } = {}) => {
+    const context = await newContext({ browser, origin, view });
+    await context.route('**/api/notion', (route) => route.fulfill({ json: disconnected }));
+    const page = await context.newPage();
+    if (reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(origin + '/');
+    await page.waitForLoadState('networkidle');
+    return { context, page };
+  };
+  {
+    const { context, page } = await openHome();
+    const requests = [];
+    await page.getByRole('link', { name: '예시 독서노트로 둘러보기' }).click();
+    await page.waitForURL(origin + '/demo');
+    context.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(new URL(request.url()).pathname); });
+    const bannerDuringIntro = await page.getByRole('note').innerText();
+    const steps = await sampleIntro(page);
+    check('[예시 진입 재연] 연결 확인 → 연결됨 → 주소 확인 → 분석 시작 → 목록·본문·발견 순서', steps.order.join('>') === introOrder.join('>'), steps.order.join('>'));
+    check('[예시 진입 재연] 8초 안에 발견 화면에 도착', steps.finished && steps.elapsed < 8500, steps.elapsed + 'ms');
+    check('[예시 진입 재연] 재연 중에도 상단 예시 띠와 건너뛰기', bannerDuringIntro.includes('예시 독서노트를 실제로 분석한 결과예요') && bannerDuringIntro.includes('건너뛰기'));
+    check('[예시 진입 재연] 도착 후 건너뛰기 버튼은 사라짐', await page.getByRole('button', { name: '건너뛰기' }).count() === 0);
+    check('[예시 진입 재연] 서버 API 요청 0건', requests.length === 0, requests.join(', '));
+    // 새로고침하면 재연하지 않고 결과를 바로 보여 준다.
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    check('[예시 진입 재연] 새로고침하면 재연 없이 결과 바로 표시',
+      await page.locator('[class*=interestList] > li').count() === 3 && await page.getByRole('button', { name: '건너뛰기' }).count() === 0);
+    await context.close();
+  }
+  {
+    const { context, page } = await openHome();
+    await page.getByRole('link', { name: '예시 독서노트로 둘러보기' }).click();
+    await page.waitForURL(origin + '/demo');
+    await page.getByRole('button', { name: '건너뛰기' }).click();
+    await page.waitForTimeout(200);
+    const text = await page.evaluate(() => document.body.innerText);
+    check('[예시 진입 재연] 건너뛰기를 누르면 바로 발견 화면', await page.locator('[class*=interestList] > li').count() === 3
+      && !introOrder.some((step) => text.includes(step)) && await page.getByRole('button', { name: '건너뛰기' }).count() === 0);
+    await context.close();
+  }
+  {
+    const { context, page } = await openHome({ reducedMotion: true });
+    await page.getByRole('link', { name: '예시 독서노트로 둘러보기' }).click();
+    await page.waitForURL(origin + '/demo');
+    const steps = await sampleIntro(page);
+    check('[예시 진입 재연] 움직임 줄이기면 단계 문구만 짧게(3.5초 안)', steps.finished && steps.elapsed < 3500 && steps.order.length >= 6, steps.elapsed + 'ms ' + steps.order.join('>'));
+    await context.close();
+  }
+  {
+    const context = await newContext({ browser, origin, view });
+    const page = await context.newPage();
+    await page.goto(origin + '/demo');
+    await page.waitForLoadState('networkidle');
+    const text = await page.evaluate(() => document.body.innerText);
+    check('[예시 진입 재연] 주소로 직접 들어오면 재연 없이 결과 바로 표시', await page.locator('[class*=interestList] > li').count() === 3
+      && !text.includes('연결 상태 확인 중') && await page.getByRole('button', { name: '건너뛰기' }).count() === 0);
+    await context.close();
   }
 }
 

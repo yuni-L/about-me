@@ -15,7 +15,8 @@ const connectionMessages: Record<string, string> = {
   denied: 'Notion 승인이 취소됐어요. 추가한 링크는 남아 있어요.',
   failed: 'Notion 승인을 연결로 바꾸지 못했어요. 다시 시도해 주세요.',
 };
-const actionProgress: Record<ConnectionAction['action'], string> = {
+// 요청마다 화면에 보여주는 진행 문구. 예시 진입 재연도 같은 문구를 쓴다.
+export const actionProgress: Record<ConnectionAction['action'], string> = {
   add: '링크 추가 중',
   search: '내 Notion 검색 중',
   disconnect: 'Notion 연결 해제 중',
@@ -28,12 +29,13 @@ const actionProgress: Record<ConnectionAction['action'], string> = {
   'cancel-reading': '분석 취소 요청 중',
   'select-tables': '읽을 표 저장하는 중',
 };
+export const connectionCheckingText = '연결 상태 확인 중';
 
 // 현재 연결 상태를 불러오고 주소 추가·접근 확인·OAuth 이동 요청을 한곳에서 관리한다.
 // 서버가 렌더링한 초기 상태가 있으면 그것으로 시작하고, 마운트 후 최신 상태를 한 번 더 확인한다.
 export function useNotionConnection(initialSummary?: ConnectionSummary) {
   const [summary, setSummary] = useState(initialSummary ?? emptySummary);
-  const [activity, setActivity] = useState(initialSummary ? '' : '연결 상태 확인 중');
+  const [activity, setActivity] = useState(initialSummary ? '' : connectionCheckingText);
   const [notice, setNotice] = useState('');
   const [storageWarning, setStorageWarning] = useState(false);
   const [ready, setReady] = useState(false);

@@ -38,12 +38,15 @@ function discoveriesOf(result: ReadingResult): Discovery[] {
   return result.findings ?? (result.finding ? [result.finding] : []);
 }
 
+// 예시 둘러보기에서 바꾸는 부분: 위 고정 띠, 홈·질문 주소, 다시 분석 옆 안내, 카드 아래 동작. 독서노트 관리 링크는 숨긴다.
+export type DiscoveryVariant = { banner: ReactNode; home: string; ask: string; startNote: string; cardActions: (discovery: Discovery) => ReactNode };
+
 // 분석 결과가 있을 때의 홈. 요약 바(분석 범위·시각과 다시 분석·소스 관리), 범위 안내 한 번, 발견 목록 순서로 보여준다.
 // 분석 진행·실패·취소는 요약 바 자리에서 한 줄로 알리고, 새 결과로 바뀌기 전까지 마지막 발견을 유지한다.
-function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, ended, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel }: {
+export function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, ended, isReading, notice, activity, startEnabled, startReason, analysisConfigured, sourceNames, onStart, onCancel, variant }: {
   connected: boolean; result?: ReadingResult; discoveryActions?: Record<string, DiscoveryActions>; scope?: ResultScope; reading?: ReadingStatus; ended: string; isReading: boolean; notice: string; activity: string;
   startEnabled: boolean; startReason: string; analysisConfigured?: boolean; sourceNames: Array<{ identifier: string; name: string }>;
-  onStart: () => void; onCancel: (identifier: string) => void;
+  onStart: () => void; onCancel: (identifier: string) => void; variant?: DiscoveryVariant;
 }) {
   const status = reading && isReading ? readingProgress(reading) : activity;
   const alert = notice || ended;
@@ -60,7 +63,8 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
     ? scope && scope.added > 0 ? '새 주소 ' + scope.added + '개' : '주소 변경'
     : result && !isReading ? formatStaleReadingBadge(result.finishedAt) : undefined;
   return <div className={styles.settingsHome}>
-    <header className={styles.header}><Link className={styles.wordmark} href="/">about-me</Link></header>
+    {variant?.banner}
+    <header className={styles.header}><Link className={styles.wordmark} href={variant?.home ?? '/'}>about-me</Link></header>
     <main className={styles.discoveryHome} aria-labelledby="discovery-heading">
       <h1 id="discovery-heading" className={styles.discoveryTitle}>독서노트에서 찾은 발견</h1>
       {showBar && <div className={result ? styles.summaryBar + ' ' + styles.resultSummaryBar : styles.summaryBar}>
@@ -77,14 +81,15 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
             </>}
           </div> : !alert && status ? <p>{status}</p> : null}
           {result && !isReading && !alert && !startEnabled && startReason && <p className={styles.summaryReason}>{startReason}</p>}
+          {result && variant && <p className={styles.summaryReason}>{variant.startNote}</p>}
         </div>
         {result ? <div className={styles.resultActions}>
-          <Link className={styles.barLink + ' ' + styles.primaryLink} href="/ask">독서노트에 질문하기</Link>
+          <Link className={styles.barLink + ' ' + styles.primaryLink} href={variant?.ask ?? '/ask'}>독서노트에 질문하기</Link>
           <div className={styles.secondaryActions}>
             {!isReading && <button type="button" className={styles.summaryTextAction} disabled={!startEnabled} onClick={onStart}>
               <span aria-hidden="true">↻</span> 다시 분석
             </button>}
-            <Link className={styles.summaryTextAction} href="/sources">독서노트 관리</Link>
+            {!variant && <Link className={styles.summaryTextAction} href="/sources">독서노트 관리</Link>}
           </div>
         </div> : <div className={styles.summaryActions}>
           {isReading && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={false}
@@ -99,7 +104,7 @@ function DiscoveryScreen({ connected, result, discoveryActions, scope, reading, 
           {reasons.map((reason) => <li key={reason}>{reason}</li>)}
         </ul>
       </details>}
-      {result && (discoveries.length ? <DiscoveryContent result={result} discoveries={discoveries} actions={discoveryActions} removedSources={scope?.removedSourceIdentifiers ?? []} />
+      {result && (discoveries.length ? <DiscoveryContent result={result} discoveries={discoveries} actions={discoveryActions} removedSources={scope?.removedSourceIdentifiers ?? []} cardActions={variant?.cardActions} />
         : analysisConfigured !== false && <p className={styles.discoveryEmpty}>근거가 충분한 발견을 찾지 못했어요.</p>)}
       {!result && !isReading && <div className={styles.emptyHome}>
         <p>{connected ? '아직 발견이 없어요. 독서노트를 분석하면 관심사와 생각의 흐름을 찾아 드려요.'

@@ -6,5 +6,6 @@ export const metadata: Metadata = { title: '예시 독서노트로 둘러보기 
 
 // 로그인·연결 없이 저장된 예시 분석 결과만 보여준다. 세션을 읽지 않으므로 빌드 때 정적 화면이 된다.
 export default function DemoPage() {
-  return <DemoScreen {...demoData()} />;
+  const { result, comparisons } = demoData();
+  return <DemoScreen result={result} comparisons={comparisons} />;
 }

@@ -645,7 +645,8 @@
 .askHistoryTitle { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .askHistoryItem[open] summary { margin-bottom: 8px; }
 .askEarlierScope { margin: 0; color: var(--sub); font-size: .8125rem; }
-.askHistoryActions { display: flex; justify-content: flex-end; }
+.askHistoryActions { display: flex; justify-content: flex-end; gap: 12px; }
+.askHistoryActions > :first-child:not(:last-child) { margin-inline-end: auto; }
 .textButton { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--sub); font: inherit; font-size: .875rem; text-decoration: underline; cursor: pointer; }
 .textButton:hover { color: inherit; }
 
@@ -727,3 +728,6 @@
 @media (max-width: 760px) {
   .demoChip { width: 100%; }
 }
+
+.demoPresets { display: grid; gap: 8px; }
+.demoRemaining { margin: 0; color: var(--sub); font-size: var(--t-xs); }

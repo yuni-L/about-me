@@ -1,22 +1,11 @@
 // 예시 둘러보기(/demo): 화면이 쓰는 모듈에 세션·Notion·Claude 호출 경로가 없고, 저장된 데이터가 화면 계약을 지키는지 확인한다.
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
-
-// 앱의 JSON import를 Node에서도 읽게 한다(Next는 번들러가 처리한다). 예시 데이터 JSON만 기본 내보내기 모듈로 바꾼다.
-registerHooks({
-  load(url, context, nextLoad) {
-    if (url.endsWith('.json') && url.includes('/app/notion/demo/')) {
-      return { format: 'module', source: 'export default ' + readFileSync(fileURLToPath(url), 'utf8'), shortCircuit: true };
-    }
-    return nextLoad(url, context);
-  },
-});
 
 // 정적 import를 따라가며 /demo 화면이 닿는 앱 모듈과 외부 패키지를 모은다(type 전용 import는 실행되지 않으므로 뺀다).
 function moduleGraph(entry: string) {
@@ -35,12 +24,12 @@ function moduleGraph(entry: string) {
       if (found && /\.(ts|tsx)$/.test(found)) visit(found);
     }
   };
-  visit(join(repository, 'app/(archive)/demo/page.tsx'));
+  visit(join(repository, entry));
   return { files: [...files].map((file) => file.slice(repository.length)), packages: [...packages] };
 }
 
 test('/demo 화면은 세션·Notion·Claude 호출 모듈에 닿지 않는다', () => {
-  const { files, packages } = moduleGraph(join(repository, 'app/(archive)/demo/page.tsx'));
+  const { files, packages } = moduleGraph('app/(archive)/demo/page.tsx');
   assert.ok(files.includes('app/notion/demo/demo-data.ts') && files.includes('app/notion/discovery-home.tsx'));
   const forbidden = ['session', 'session-storage', 'notion-client', 'notion-search', 'discovery-generator', 'answer-generator',
     'reading-runtime', 'question-runtime', 'comparison-runtime', 'home-summary', 'connection-actions'];
@@ -67,4 +56,15 @@ test('예시 데이터: 발견·비교·질문이 화면 계약을 지키고 원
   }
   assert.deepEqual(questions.map(({ answer }) => answer.format), ['text', 'comparison', 'timeline']);
   assert.ok(questions.every(({ answer }) => !answer.insufficient && answer.notes.every((note) => note.address === '')));
+});
+
+// 예시 질문 화면과 API는 Claude 질문 파이프라인은 쓰되, 사용자 세션·Notion 연결 모듈에는 닿지 않는다.
+test('/demo/ask 화면과 예시 질문 API는 세션·Notion 모듈에 닿지 않는다', () => {
+  const notionModules = ['session', 'session-storage', 'notion-client', 'notion-search', 'reading-runtime', 'question-runtime', 'home-summary', 'http', 'connection-actions'];
+  for (const entry of ['app/(archive)/demo/ask/page.tsx', 'app/api/demo/ask/route.ts']) {
+    const { files, packages } = moduleGraph(entry);
+    assert.deepEqual(files.filter((file) => notionModules.some((name) => file === 'app/notion/' + name + '.ts')), [], entry);
+    assert.deepEqual(packages.filter((name) => name.startsWith('@modelcontextprotocol/')), [], entry);
+  }
+  assert.ok(moduleGraph('app/api/demo/ask/route.ts').files.includes('app/notion/question-pipeline.ts'));
 });

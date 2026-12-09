@@ -4,6 +4,8 @@ const legacyPrefix = 'about-me-ask:v2:';
 const previousStorageKey = 'about-me-ask-last';
 // 연결이 끝났음을 다른 탭에 알리는 값. 기록 키 삭제(손상 정리 등)와 구분하려고 따로 둔다.
 export const questionDisconnectKey = 'about-me-ask:disconnected';
+// 예시 둘러보기의 질문 기록 연결 값. 실제 연결과 섞이지 않고, 실제 화면의 정리에서도 지우지 않는다.
+export const demoQuestionIdentity = 'demo';
 
 // 서버가 발급한 불투명한 연결 값으로 질문 기록을 구분한다.
 export function questionStorageKey(identity: string) {
@@ -29,7 +31,7 @@ export function removeQuestionStorage(identity: string) {
 export function clearObsoleteQuestionStorage(identity?: string) {
   try { sessionStorage.removeItem(previousStorageKey); } catch { /* 이전 저장소를 열 수 없어도 현재 기록은 정리한다. */ }
   try {
-    const keep = identity ? [questionStorageKey(identity), legacyQuestionStorageKey(identity)] : [];
+    const keep = [questionStorageKey(demoQuestionIdentity), ...(identity ? [questionStorageKey(identity), legacyQuestionStorageKey(identity)] : [])];
     for (let index = localStorage.length - 1; index >= 0; index--) {
       const key = localStorage.key(index);
       if (key && (key.startsWith(storagePrefix) || key.startsWith(legacyPrefix)) && !keep.includes(key)) localStorage.removeItem(key);

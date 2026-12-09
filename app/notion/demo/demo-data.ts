@@ -1,5 +1,5 @@
-import type { AnswerNote, AnswerView } from '../question-contract';
-import type { Discovery, ReadingResult } from '../reading-contract';
+import type { AnswerNote, AnswerView, QuestionNote } from '../question-contract';
+import type { Discovery, ReadNote, ReadingResult } from '../reading-contract';
 import notesFile from './notes.json';
 import discoveriesFile from './discoveries.json';
 import answersFile from './answers.json';
@@ -70,4 +70,13 @@ export function demoData(): DemoData {
     if (comparison) comparisons[finding.discoveryId] = comparison;
   }
   return { result, questions, comparisons };
+}
+
+// 예시 자유 질문의 노트 출처. 질문 파이프라인에 Notion 대신 넣는 허용 범위·발견·본문이다(서버에서만 쓴다).
+export function demoQuestionSource() {
+  const { result } = demoData();
+  const scope = new Map<string, ReadNote>(result.notes.map((note) => [note.identifier, note]));
+  const bodies = new Map(notes.map((note) => [note.identifier, note.body]));
+  const readNote = (note: ReadNote): QuestionNote => ({ identifier: note.identifier, address: noAddress, date: note.date, title: note.title, body: bodies.get(note.identifier) ?? '' });
+  return { scope, findings: result.findings ?? [], readNote };
 }

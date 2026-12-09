@@ -44,6 +44,15 @@ export function appOrigin(request: { headers: Headers }) {
   return headers.get('x-forwarded-host') === publicHost || headers.get('host') === publicHost ? origin : undefined;
 }
 
+// 브라우저가 Origin을 생략하거나 null로 보내면 Sec-Fetch-Site로 같은 출처인지 확인한다.
+export function isSameOriginRequest(request: { headers: Headers }, expectedOrigin: string) {
+  const origin = request.headers.get('origin');
+  const fetchSite = request.headers.get('sec-fetch-site');
+  if (fetchSite && fetchSite !== 'same-origin') return false;
+  if (origin === expectedOrigin) return true;
+  return (!origin || origin === 'null') && fetchSite === 'same-origin';
+}
+
 export function isSecureOrigin(origin?: string) {
   return Boolean(origin?.startsWith('https://'));
 }

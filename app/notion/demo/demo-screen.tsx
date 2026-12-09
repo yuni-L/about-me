@@ -2,74 +2,67 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { AnswerPanel, ComparisonAnswer } from '../ask-answer';
-import { DiscoveryContent } from '../discovery-home';
-import type { Discovery } from '../reading-contract';
+import { ComparisonAnswer } from '../ask-answer';
+import { DiscoveryScreen } from '../discovery-home';
+import type { Discovery, ReadingStatus } from '../reading-contract';
 import type { DemoComparison, DemoData } from './demo-data';
 import styles from '../settings.module.css';
 
-// 예시 둘러보기 화면. 발견 홈과 같은 컴포넌트로 저장된 발견을 그리고, 미리 받은 질문 3개의 답을 칩으로 연다.
-// 서버 요청(연결 요약·분석·질문·비교)을 하나도 보내지 않으며, 자유 질문·다시 분석·원문 링크는 보여주지 않는다.
-export function DemoScreen({ result, questions, comparisons }: DemoData) {
-  const [selected, setSelected] = useState<number>();
-  // 칩을 누를 때마다 올려, 같은 칩을 다시 눌러도 답변 시작으로 다시 맞춘다.
-  const [revealRequest, setRevealRequest] = useState(0);
-  const banner = useRef<HTMLDivElement>(null);
-  const answerArea = useRef<HTMLDivElement>(null);
-  const chipRow = useRef<HTMLDivElement>(null);
-  // 화면 위 고정 띠에 가리지 않도록 띠 높이만큼 여백을 두고 대상의 시작으로 스크롤한다. 움직임 줄이기 설정이면 바로 이동한다.
-  const scrollToStart = (target: HTMLElement) => {
-    target.style.scrollMarginTop = (banner.current?.offsetHeight ?? 0) + 12 + 'px';
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    target.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' });
-  };
-  // 답을 다 읽은 뒤 질문 칩 줄로 돌아가 지금 선택된 칩에 포커스를 둔다.
-  const backToChips = () => {
-    if (!chipRow.current) return;
-    scrollToStart(chipRow.current);
-    chipRow.current.querySelector<HTMLElement>('[aria-pressed=true]')?.focus({ preventScroll: true });
-  };
-  // 답은 칩 아래에 그려져 화면 밖에 열릴 수 있으므로, 답변 제목을 고정 띠 바로 아래로 스크롤하고 포커스를 옮긴다.
-  // 이미 보이는 답도 시작으로 맞추고, 움직임 줄이기 설정이면 애니메이션 없이 바로 이동한다.
-  useEffect(() => {
-    if (!revealRequest) return;
-    const heading = answerArea.current?.querySelector<HTMLElement>('h2');
-    if (!heading) return;
-    scrollToStart(heading);
-    heading.focus({ preventScroll: true });
-  }, [revealRequest]);
-  const discoveries = result.findings ?? [];
-  const chosen = selected === undefined ? undefined : questions[selected];
-  return <div className={styles.settingsHome}>
-    <div ref={banner} className={styles.demoBanner} role="note">
-      <p>예시 독서노트를 실제로 분석한 결과예요</p>
-      <Link className={styles.demoBannerLink} href="/sources">내 노션 연결하기</Link>
-    </div>
-    <header className={styles.header}><Link className={styles.wordmark} href="/">about-me</Link></header>
-    <main className={styles.discoveryHome} aria-labelledby="discovery-heading">
-      <h1 id="discovery-heading" className={styles.discoveryTitle}>독서노트에서 찾은 발견</h1>
-      <div className={styles.summaryBar}>
-        <p className={styles.lastAnalysis}>예시 독서노트 {result.notes.length}건 · 지어낸 책과 노트예요</p>
-      </div>
-      <DiscoveryContent result={result} discoveries={discoveries} removedSources={[]}
-        cardActions={(discovery) => <DemoComparisonToggle discovery={discovery} comparison={discovery.discoveryId ? comparisons[discovery.discoveryId] : undefined} />} />
-      <section className={styles.demoQuestions} aria-labelledby="demo-question-heading">
-        <h2 id="demo-question-heading">독서노트에 질문하기</h2>
-        <p className={styles.askScope}>질문을 누르면 미리 받아 둔 실제 답변을 보여 드려요.</p>
-        <div ref={chipRow} className={styles.demoChips}>
-          {questions.map((item, index) => <button key={item.question} type="button" className={styles.demoChip}
-            aria-pressed={selected === index} onClick={() => {
-              setSelected(index);
-              setRevealRequest((current) => current + 1);
-            }}>{item.question}</button>)}
-        </div>
-        <div ref={answerArea}>
-          {chosen && <AnswerPanel key={selected} id={'demo-' + selected} question={chosen.question} answer={chosen.answer} focusHeading />}
-          {chosen && <button type="button" className={styles.textButton} onClick={backToChips}>↑ 다른 질문 고르기</button>}
-        </div>
-      </section>
-    </main>
+// 예시 둘러보기 화면 위에 고정하는 안내 띠. 스크롤 도우미(revealStart)가 data-sticky-banner로 높이를 읽는다.
+export function DemoBanner() {
+  return <div className={styles.demoBanner} role="note" data-sticky-banner>
+    <p>예시 독서노트를 실제로 분석한 결과예요</p>
+    <Link className={styles.demoBannerLink} href="/sources">내 노션 연결하기</Link>
   </div>;
+}
+
+// 다시 분석을 누르면 실제 분석과 같은 단계(목록 읽기 → 본문 읽기 → 발견 만들기)를 몇 초 동안 보여 준 뒤 저장된 발견으로 끝낸다.
+// 서버를 부르지 않는다. 단계마다 [단계, 걸리는 밀리초].
+const replaySteps: Array<[ReadingStatus['phase'], number]> = [['list', 900], ['body', 2200], ['analyzing', 1400]];
+const tick = 100;
+
+function useReplay(total: number) {
+  const [reading, setReading] = useState<ReadingStatus>();
+  const [ended, setEnded] = useState('');
+  const timer = useRef<ReturnType<typeof setInterval>>(undefined);
+  useEffect(() => () => clearInterval(timer.current), []);
+  const start = () => {
+    clearInterval(timer.current);
+    setEnded('');
+    const started = Date.now();
+    const run = () => {
+      let elapsed = Date.now() - started;
+      for (const [phase, duration] of replaySteps) {
+        if (elapsed < duration) {
+          const share = Math.min(total, Math.floor((elapsed / duration) * total) + 1);
+          setReading({ identifier: 'demo-replay', phase, listed: phase === 'list' ? share : total,
+            processed: phase === 'body' ? share : total, total, read: total });
+          return;
+        }
+        elapsed -= duration;
+      }
+      clearInterval(timer.current);
+      setReading(undefined);
+    };
+    run();
+    timer.current = setInterval(run, tick);
+  };
+  const cancel = () => {
+    clearInterval(timer.current);
+    setReading(undefined);
+    setEnded('분석을 취소했어요. 예시 발견은 그대로예요.');
+  };
+  return { reading, ended, start, cancel };
+}
+
+// 예시 발견 홈. 실제 발견 홈 화면을 그대로 쓰고, 질문은 /demo/ask, 다시 분석은 재연으로 바꾼다. 원문 링크와 독서노트 관리는 없다.
+export function DemoScreen({ result, comparisons }: Pick<DemoData, 'result' | 'comparisons'>) {
+  const replay = useReplay(result.notes.length);
+  const isReading = Boolean(replay.reading);
+  return <DiscoveryScreen connected result={result} reading={replay.reading} ended={replay.ended} isReading={isReading} notice="" activity=""
+    startEnabled={!isReading} startReason="" analysisConfigured sourceNames={[]} onStart={replay.start} onCancel={replay.cancel}
+    variant={{ banner: <DemoBanner />, home: '/demo', ask: '/demo/ask', startNote: '예시에서는 미리 받은 분석 결과를 보여 드려요',
+      cardActions: (discovery) => <DemoComparisonToggle discovery={discovery} comparison={discovery.discoveryId ? comparisons[discovery.discoveryId] : undefined} /> }} />;
 }
 
 // 변화 발견의 '근거 기록 비교하기'. 서버 대신 저장된 두 시점의 노트 글을 카드 안에 펼친다.

@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const appDirectory = new URL('../../app/', import.meta.url).href;
 
@@ -16,6 +17,13 @@ registerHooks({
       }
     }
     return nextResolve(specifier, context);
+  },
+  // 앱의 JSON import(예시 데이터)는 Next 번들러가 처리하므로, 테스트에서는 기본 내보내기 모듈로 읽는다.
+  load(url, context, nextLoad) {
+    if (url.startsWith(appDirectory) && url.endsWith('.json')) {
+      return { format: 'module', source: 'export default ' + readFileSync(fileURLToPath(url), 'utf8'), shortCircuit: true };
+    }
+    return nextLoad(url, context);
   },
 });
 

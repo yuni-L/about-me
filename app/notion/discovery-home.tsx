@@ -40,7 +40,8 @@ function discoveriesOf(result: ReadingResult): Discovery[] {
 }
 
 // 예시 둘러보기에서 바꾸는 부분: 위 고정 띠, 홈·질문 주소, 다시 분석 옆 안내, 카드 아래 동작. 독서노트 관리 링크는 숨긴다.
-export type DiscoveryVariant = { banner: ReactNode; home: string; ask: string; startNote: string; cardActions: (discovery: Discovery) => ReactNode };
+// readingActions가 false면 진행 중에도 요약 바에 취소 등 동작을 두지 않는다(예시 진입 재연).
+export type DiscoveryVariant = { banner: ReactNode; home: string; ask: string; startNote: string; cardActions: (discovery: Discovery) => ReactNode; readingActions?: boolean };
 
 // 분석 결과가 있을 때의 홈. 요약 바(분석 범위·시각과 다시 분석·소스 관리), 범위 안내 한 번, 발견 목록 순서로 보여준다.
 // 분석 진행·실패·취소는 요약 바 자리에서 한 줄로 알리고, 새 결과로 바뀌기 전까지 마지막 발견을 유지한다.
@@ -93,7 +94,7 @@ export function DiscoveryScreen({ connected, result, discoveryActions, scope, re
             {!variant && <Link className={styles.summaryTextAction} href="/sources">독서노트 관리</Link>}
           </div>
         </div> : <div className={styles.summaryActions}>
-          {isReading && (reading || !variant) && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={false}
+          {isReading && (reading || !variant) && variant?.readingActions !== false && <ReadingButton reading={reading} isReading={isReading} startEnabled={startEnabled} hasResult={false}
             onStart={onStart} onCancel={onCancel} />}
           {isReading && !variant && <Link className={styles.barLink} href="/sources">독서노트 관리</Link>}
         </div>}

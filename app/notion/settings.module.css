@@ -696,18 +696,37 @@
   top: 0;
   z-index: 10;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 16px;
+  gap: 16px;
+  min-height: 61px;
   padding: 8px 16px;
   background: var(--accent-soft);
   border-bottom: 1px solid var(--accent-line);
   color: var(--ink);
   font-size: var(--t-sm);
 }
-.demoBanner p { margin: 0; font-weight: 700; }
-.demoBannerLink { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 700; text-decoration: underline; }
+.demoBannerText { min-width: 0; margin: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.demoBannerAction {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.demoBannerLink { display: inline-flex; flex: none; align-items: center; min-height: 44px; color: var(--sub); text-decoration: underline; white-space: nowrap; }
+/* 좁은 화면: 안내 문구는 화면 낭독기에만 남기고 두 동작을 한 줄로 둔다. */
+@media (max-width: 520px) {
+  .demoBanner { gap: 14px; padding-inline: 12px; }
+  .demoBannerText:not(:only-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 .demoQuestions { display: grid; gap: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .demoQuestions h2 { margin: 0; font-size: var(--t-h2); }
 .demoChips { display: flex; flex-wrap: wrap; gap: 8px; }

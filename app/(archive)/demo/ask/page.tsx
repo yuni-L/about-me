@@ -15,5 +15,5 @@ export default async function DemoAskPage() {
   const { questions } = demoData();
   return <AskScreen readiness={process.env.ANTHROPIC_API_KEY ? 'ready' : 'analysis-unconfigured'}
     storageIdentity={demoQuestionIdentity} storageScope="demo"
-    demo={{ banner: <DemoBanner />, remaining: demoRemaining(browserId), limit: demoBrowserLimit, presets: questions }} />;
+    demo={{ banner: <DemoBanner screen="ask" />, remaining: demoRemaining(browserId), limit: demoBrowserLimit, presets: questions }} />;
 }

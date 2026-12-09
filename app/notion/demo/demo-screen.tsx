@@ -70,7 +70,7 @@ function useReplay(total: number) {
 }
 
 // 예시 발견 홈. 실제 발견 홈 화면을 그대로 쓰고, 질문은 /demo/ask, 다시 분석은 재연으로 바꾼다. 원문 링크와 독서노트 관리는 없다.
-// 빈 홈·독서노트 관리의 버튼으로 들어왔을 때만 연결부터 분석까지의 진행을 재연한 뒤 발견을 보여 준다(요약 바의 취소를 누르면 바로 발견으로 간다).
+// 빈 홈·독서노트 관리의 버튼으로 들어왔을 때만 연결부터 분석까지의 진행을 재연한 뒤 발견을 보여 준다. 재연 중에는 요약 바의 취소를 숨겨 끝까지 보여 준다.
 export function DemoScreen({ result, comparisons }: Pick<DemoData, 'result' | 'comparisons'>) {
   const replay = useReplay(result.notes.length);
   const [intro, setIntro] = useState(false);
@@ -88,11 +88,6 @@ export function DemoScreen({ result, comparisons }: Pick<DemoData, 'result' | 'c
     });
     return () => replay.stop();
   }, []);
-  const skip = () => {
-    introRequested.current = false;
-    replay.stop();
-    setIntro(false);
-  };
   const isReading = Boolean(replay.reading || replay.activity);
   return <DiscoveryScreen connected result={intro ? undefined : result} reading={replay.reading} ended={ended} isReading={isReading}
     notice="" activity={replay.activity ?? ''} startEnabled={!isReading} startReason="" analysisConfigured sourceNames={[]}
@@ -101,11 +96,10 @@ export function DemoScreen({ result, comparisons }: Pick<DemoData, 'result' | 'c
       replay.play(analysisSteps);
     }}
     onCancel={() => {
-      if (intro) return skip();
       replay.stop();
       setEnded('분석을 취소했어요. 예시 발견은 그대로예요.');
     }}
-    variant={{ banner: <DemoBanner />, home: '/demo', ask: '/demo/ask', startNote: '예시에서는 미리 받은 분석 결과를 보여 드려요',
+    variant={{ banner: <DemoBanner />, readingActions: !intro, home: '/demo', ask: '/demo/ask', startNote: '예시에서는 미리 받은 분석 결과를 보여 드려요',
       cardActions: (discovery) => <DemoComparisonToggle discovery={discovery} comparison={discovery.discoveryId ? comparisons[discovery.discoveryId] : undefined} /> }} />;
 }
 

@@ -2,6 +2,7 @@
 // 세션 없이 열고, 연결 요약(/api/notion)은 가상 응답으로 대신한다.
 import { newContext, viewports } from './support/browser.mjs';
 import { homeSummary } from './support/fixtures.mjs';
+import { checkStickyAsk } from './support/sticky.mjs';
 
 async function openWithSummary({ browser, origin, view, path, summary, now }) {
   const context = await newContext({ browser, origin, view });
@@ -46,6 +47,12 @@ export async function runHomeSuite({ browser, report, server }) {
       await opened.page.getByText(cancelledMessage).waitFor({ timeout: 8000 }).catch(() => undefined);
       check('[' + path + ' 끝난 분석] 이 화면에서 진행 중 → 취소를 보면 취소 문구를 한 번 보여줌', (await opened.page.evaluate(() => document.body.innerText)).includes(cancelledMessage));
       await opened.context.close();
+    }
+    {
+      // 요약 바의 질문하기가 화면 밖으로 나가면 작은 고정 버튼으로 이어 준다.
+      const sticky = await openWithSummary({ browser, origin, view, path: '/', summary: homeSummary() });
+      await checkStickyAsk({ page: sticky.page, check, label: '[홈 고정 질문하기]', askPath: '/ask' });
+      await sticky.context.close();
     }
     {
       const { context, page } = await openWithSummary({ browser, origin, view, path: '/', summary: homeSummary() });

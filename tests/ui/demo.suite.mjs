@@ -1,6 +1,7 @@
 // 예시 둘러보기: 진입 버튼, '/demo'(저장된 발견·근거 비교·다시 분석 재연, 서버 요청 0건),
 // '/demo/ask'(미리 받은 질문 칩·자유 질문·남은 횟수·횟수 초과 안내, 실제 연결 API 미호출).
 import { newContext, viewports } from './support/browser.mjs';
+import { checkStickyAsk } from './support/sticky.mjs';
 
 const disconnected = { connection: 'disconnected', sources: [], busy: false };
 
@@ -74,10 +75,18 @@ async function checkDemoIntro({ browser, origin, view, check }) {
     await page.getByRole('link', { name: '예시 독서노트로 둘러보기' }).click();
     await page.waitForURL(origin + '/demo');
     context.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(new URL(request.url()).pathname); });
+    await page.getByRole('note').waitFor({ timeout: 5000 }).catch(() => undefined);
     const bannerDuringIntro = await page.getByRole('note').innerText();
+    const cancelDuringIntro = await page.evaluate(() => [...document.querySelectorAll('main button')].some((button) => button.innerText.trim() === '취소'));
+    const stickyDuringIntro = await page.evaluate(() => {
+      const sticky = document.querySelector('a[class*=stickyAsk]');
+      return Boolean(sticky && getComputedStyle(sticky).visibility === 'visible');
+    });
     const steps = await sampleIntro(page);
     check('[예시 진입 재연] 연결 확인 → 연결됨 → 주소 확인 → 분석 시작 → 목록·본문·발견 순서', steps.order.join('>') === introOrder.join('>'), steps.order.join('>'));
     check('[예시 진입 재연] 8초 안에 발견 화면에 도착', steps.finished && steps.elapsed < 8500, steps.elapsed + 'ms');
+    check('[예시 진입 재연] 재연 중 요약 바에 취소 버튼 없음', !cancelDuringIntro);
+    check('[예시 진입 재연] 재연 중에는 고정 질문하기 버튼 없음', !stickyDuringIntro);
     check('[예시 진입 재연] 재연 중에도 상단 예시 띠 유지, 건너뛰기 버튼 없음', bannerDuringIntro.includes('예시 독서노트를 실제로 분석한 결과예요') && !bannerDuringIntro.includes('건너뛰기'));
     check('[예시 진입 재연] 서버 API 요청 0건', requests.length === 0, requests.join(', '));
     // 새로고침하면 재연하지 않고 결과를 바로 보여 준다.
@@ -131,6 +140,20 @@ async function checkDemoHome({ browser, origin, view, check }) {
     await page.waitForTimeout(300);
     const bannerBox = await banner.boundingBox();
     check('[예시 띠] 스크롤해도 화면 위에 고정', Boolean(bannerBox && Math.abs(bannerBox.y) < 1), JSON.stringify(bannerBox));
+    await page.evaluate(() => window.scrollTo(0, 0));
+
+    await checkStickyAsk({ page, check, label: '[예시 고정 질문하기]', askPath: '/demo/ask' });
+    // 움직임 줄이기 설정이면 고정 버튼이 애니메이션 없이 나타난다.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const reducedTransition = await page.evaluate(() => {
+      const sticky = document.querySelector('a[class*=stickyAsk]');
+      sticky.setAttribute('data-visible', 'true');
+      const duration = getComputedStyle(sticky).transitionDuration;
+      sticky.setAttribute('data-visible', 'false');
+      return duration;
+    });
+    check('[예시 고정 질문하기] 움직임 줄이기면 페이드 없이 바로 표시', reducedTransition === '0s', reducedTransition);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.evaluate(() => window.scrollTo(0, 0));
 
     // 저장된 발견: 관심사 막대 3개, 생각의 흐름 2개. 원문 링크·독서노트 관리는 없다.

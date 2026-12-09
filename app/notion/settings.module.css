@@ -731,3 +731,28 @@
 
 .demoPresets { display: grid; gap: 8px; }
 .demoRemaining { margin: 0; color: var(--sub); font-size: var(--t-xs); }
+
+/* 요약 바의 질문하기가 화면 밖으로 나갔을 때만 오른쪽 위에 보이는 작은 알약 버튼. 나타날 때만 짧게 페이드하고 사라질 때는 바로 숨긴다. */
+.stickyAsk {
+  position: fixed;
+  right: 16px;
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow);
+  font-size: .875rem;
+  font-weight: 700;
+  text-decoration: none;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.stickyAsk[data-visible='true'] { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .15s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .stickyAsk[data-visible='true'] { transition: none; }
+}

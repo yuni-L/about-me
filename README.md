@@ -47,8 +47,8 @@ Next.js App Router · React · TypeScript · CSS Modules · Zod · Notion MCP(OA
 npm install
 # .env.development.local에 ANTHROPIC_API_KEY를 설정합니다.
 npm run dev            # http://localhost:3000
-npm test               # 서버·SDK 가상 테스트 86건
-npm run test:ui        # 화면 가상 테스트 126건
+npm test               # 서버·SDK 가상 테스트 97건
+npm run test:ui        # 화면 가상 테스트 262건
 ```
 
 Notion 연결은 로컬 주소(`localhost`, `127.0.0.1`, `[::1]`)나 아래에서 설정한 공개 주소에서 사용할 수 있습니다. 처음 열면 **독서노트 연결하기**에서 주소를 추가하고 Notion을 승인합니다. 화면 테스트는 설치된 Chrome을 사용합니다.

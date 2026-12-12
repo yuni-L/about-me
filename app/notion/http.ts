@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { appOrigin, isSecureOrigin } from './public-access';
+import { appOrigin, isSameOriginRequest, isSecureOrigin } from './public-access';
 import { getSession, legacyNotionSessionCookie, notionSessionCookie, summarizeSession } from './session';
 import { cookiePath } from './base-path';
 import type { NotionSearchResult } from './source';
@@ -8,16 +8,8 @@ import type { NotionSearchResult } from './source';
 export const privateHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 
 // 로컬 루프백 주소나 설정한 공개 주소에서만 Notion 연결을 허용하고 콜백에 쓸 출처를 만든다(판정은 public-access).
-export { appOrigin };
-
-// 브라우저가 Origin을 생략하거나 null로 보내면 Sec-Fetch-Site로 같은 출처인지 확인한다.
-export function isSameOriginRequest(request: NextRequest, expectedOrigin: string) {
-  const origin = request.headers.get('origin');
-  const fetchSite = request.headers.get('sec-fetch-site');
-  if (fetchSite && fetchSite !== 'same-origin') return false;
-  if (origin === expectedOrigin) return true;
-  return (!origin || origin === 'null') && fetchSite === 'same-origin';
-}
+// 같은 출처 판정은 세션을 쓰지 않는 예시 질문 API도 쓰도록 public-access에 둔다.
+export { appOrigin, isSameOriginRequest };
 
 export function browserSession({ request, origin }: { request: NextRequest; origin: string }) {
   const identifier = (request.cookies.get(notionSessionCookie) ?? request.cookies.get(legacyNotionSessionCookie))?.value;

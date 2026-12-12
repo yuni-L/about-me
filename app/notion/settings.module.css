@@ -645,7 +645,8 @@
 .askHistoryTitle { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .askHistoryItem[open] summary { margin-bottom: 8px; }
 .askEarlierScope { margin: 0; color: var(--sub); font-size: .8125rem; }
-.askHistoryActions { display: flex; justify-content: flex-end; }
+.askHistoryActions { display: flex; justify-content: flex-end; gap: 12px; }
+.askHistoryActions > :first-child:not(:last-child) { margin-inline-end: auto; }
 .textButton { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--sub); font: inherit; font-size: .875rem; text-decoration: underline; cursor: pointer; }
 .textButton:hover { color: inherit; }
 
@@ -688,3 +689,70 @@
   cursor: pointer;
 }
 .directAdd .form { margin-top: 4px; }
+
+/* 예시 둘러보기(/demo): 화면 위에 고정한 안내 띠, 미리 받은 질문 칩, 카드 안 근거 비교. */
+.demoBanner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 16px;
+  padding: 8px 16px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--accent-line);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+.demoBanner p { margin: 0; font-weight: 700; }
+.demoBannerLink { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 700; text-decoration: underline; }
+.demoQuestions { display: grid; gap: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.demoQuestions h2 { margin: 0; font-size: var(--t-h2); }
+.demoChips { display: flex; flex-wrap: wrap; gap: 8px; }
+.demoChip {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: .9rem;
+  text-align: start;
+  cursor: pointer;
+}
+.demoChip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.demoComparison { display: grid; gap: 12px; }
+@media (max-width: 760px) {
+  .demoChip { width: 100%; }
+}
+
+.demoPresets { display: grid; gap: 8px; }
+.demoRemaining { margin: 0; color: var(--sub); font-size: var(--t-xs); }
+
+/* 요약 바의 질문하기가 화면 밖으로 나갔을 때만 오른쪽 위에 보이는 작은 알약 버튼. 나타날 때만 짧게 페이드하고 사라질 때는 바로 숨긴다. */
+.stickyAsk {
+  position: fixed;
+  right: 16px;
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow);
+  font-size: .875rem;
+  font-weight: 700;
+  text-decoration: none;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.stickyAsk[data-visible='true'] { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .15s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .stickyAsk[data-visible='true'] { transition: none; }
+}

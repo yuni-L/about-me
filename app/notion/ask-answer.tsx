@@ -12,10 +12,11 @@ const formatLabels: Record<AnswerView['format'], string> = {
 };
 // 사용자가 쓴 질문을 제목으로 두고, 선택된 형식을 작게 알린 뒤 등록된 컴포넌트 3개 중 하나로만 그린다.
 // 제목이 접힌 기록의 요약(summary)에 있으면 question 없이 그 제목을 이름으로 쓴다.
-export function AnswerPanel({ id, question, answer, note }: { id: string; question?: string; answer: AnswerView; note?: ReactNode }) {
+// focusHeading이면 제목에 tabIndex=-1을 줘, 답을 연 화면이 제목으로 포커스를 옮길 수 있게 한다.
+export function AnswerPanel({ id, question, answer, note, focusHeading = false }: { id: string; question?: string; answer: AnswerView; note?: ReactNode; focusHeading?: boolean }) {
   const notes = new Map(answer.notes.map((note) => [note.id, note]));
   return <section className={styles.answer} aria-labelledby={'answer-' + id}>
-    {question !== undefined && <h2 id={'answer-' + id} className={styles.answerQuestion}>{question}</h2>}
+    {question !== undefined && <h2 id={'answer-' + id} className={styles.answerQuestion} tabIndex={focusHeading ? -1 : undefined}>{question}</h2>}
     {note}
     <p className={styles.answerFormat}>{formatLabels[answer.format]}{answer.insufficient && <span className={styles.answerInsufficient}>근거 부족</span>}</p>
     {answer.format === 'text' && <TextAnswer answer={answer} notes={notes} />}
@@ -35,9 +36,10 @@ function noteName(note?: AnswerNote) {
   return note?.title || (note?.date ? formatDate(note.date) + ' 노트' : '노트');
 }
 
-function SourceLink({ note, label }: { note?: AnswerNote; label: string }) {
-  if (!note?.address.startsWith('https://')) return <span>{label}</span>;
-  return <a href={note.address} target="_blank" rel="noopener noreferrer">{label}</a>;
+// 열 수 있는 원문 주소가 있을 때만 '원문 열기' 링크로, 없으면(예시 노트 등) 노트 이름만 보여준다.
+function SourceLink({ note, name }: { note?: AnswerNote; name: string }) {
+  if (!note?.address.startsWith('https://')) return <span>{name}</span>;
+  return <a href={note.address} target="_blank" rel="noopener noreferrer">{name} 원문 열기</a>;
 }
 
 // 검증된 인용 목록. 세 형식이 같은 방식으로 출처를 보여준다.
@@ -49,7 +51,7 @@ function Citations({ citations, notes }: { citations: AnswerCitation[]; notes: N
       return <li key={citation.note}>
         <span className={styles.findingDate}>{note?.date ? formatDate(note.date) : '날짜 미상'}</span>
         {citation.quote && <q>{citation.quote}</q>}
-        <SourceLink note={note} label={noteName(note) + ' 원문 열기'} />
+        <SourceLink note={note} name={noteName(note)} />
       </li>;
     })}
   </ol>;
@@ -76,7 +78,7 @@ export function ComparisonAnswer({ answer, notes }: { answer: Extract<AnswerView
         const note = notes.get(column.note);
         return <li key={column.note}>
           <span className={styles.findingDate}>{note?.date ? formatDate(note.date) : '날짜 미상'}</span>
-          <SourceLink note={note} label={column.label + ' 원문 열기'} />
+          <SourceLink note={note} name={column.label} />
         </li>;
       })}
     </ul>
@@ -96,7 +98,7 @@ function TimelineAnswer({ answer, notes }: { answer: Extract<AnswerView, { forma
       return { key: point.note, date: point.date, content: <>
         <span>{point.perspective}</span>
         {quote && <q>{quote}</q>}
-        <SourceLink note={note} label={noteName(note) + ' 원문 열기'} />
+        <SourceLink note={note} name={noteName(note)} />
       </> };
     })} />
     <Citations citations={answer.citations.filter((citation) => !pointNotes.has(citation.note))} notes={notes} />

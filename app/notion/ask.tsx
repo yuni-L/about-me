@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { AnswerPanel } from './ask-answer';
 import { currentTabId, heartbeatInterval, maximumHistory, newEntryId, readRecord, runningElsewhere, updateRecord } from './ask-history-storage';
 import type { HistoryEntry, PendingAsk } from './ask-history-storage';
@@ -10,10 +10,11 @@ import { AskProgress, applyEvent, progressAnnouncement } from './ask-progress';
 import type { AskTrace } from './ask-progress';
 import type { DiscoveryContext } from './discovery-contract';
 import type { AskEvent, AskReadiness } from './question-contract';
-import { maximumQuestionLength, questionConnectionHeader } from './question-contract';
+import { demoRemainingHeader, maximumQuestionLength, questionConnectionHeader } from './question-contract';
 import styles from './settings.module.css';
 import { clearObsoleteQuestionStorage, questionDisconnectKey, questionNoteKey, questionStorageKey, removeQuestionStorage } from './question-storage';
 import { appPath } from './base-path';
+import { revealStart } from './reveal';
 
 // 질문할 수 없는 상태별 안내와 이동할 곳. 연결·분석은 모두 독서노트 관리에서 한다.
 const readinessGuides: Record<Exclude<AskReadiness, 'ready'>, { message: string; action: string }> = {
@@ -28,18 +29,26 @@ type AskState =
   | { phase: 'running'; trace: AskTrace }
   | { phase: 'answered'; entryId: string; trace: AskTrace }
   | { phase: 'cancelled'; trace: AskTrace }
-  | { phase: 'failed'; message: string; trace: AskTrace }
+  | { phase: 'failed'; message: string; trace: AskTrace; limit?: boolean }
   | { phase: 'interrupted' }
   | { phase: 'elsewhere' };
 
 // 자유 질문 화면. 질문은 한 번의 POST 스트림으로 보내고, 주소·서버에는 남기지 않는다.
 // 답변이 완성되면 질문을 답변 위 제목으로 옮기고 입력칸을 비운다. 취소·실패 뒤에는 입력칸에 질문을 남겨 다시 시도하게 한다.
 // 완성된 답변은 질문 기록(최근 10건, 최신순)에 쌓이고, 최신 답변만 펼친다.
+// demo를 주면 예시 둘러보기(/demo/ask)로 동작한다: 예시 질문 API로 보내고, 남은 횟수와 미리 받은 질문 칩을 보여준다.
 export function AskScreen({ readiness: initialReadiness, storageScope, storageIdentity, storageExpiresAt,
-  initialDiscovery, unavailableDiscovery, availableNoteKeys }: {
+  initialDiscovery, unavailableDiscovery, availableNoteKeys, demo }: {
   readiness: AskReadiness; storageScope?: string; storageIdentity?: string; storageExpiresAt?: number;
-  initialDiscovery?: DiscoveryContext; unavailableDiscovery?: boolean; availableNoteKeys?: string[];
+  initialDiscovery?: DiscoveryContext; unavailableDiscovery?: boolean; availableNoteKeys?: string[]; demo?: DemoAsk;
 }) {
+  const home = demo ? '/demo' : '/';
+  const [remaining, setRemaining] = useState(demo?.remaining);
+  // 미리 받은 질문 칩: 마지막으로 누른 칩과, 누를 때마다 올려 답변 시작으로 다시 맞추는 요청 번호.
+  const [preset, setPreset] = useState<number>();
+  const [revealRequest, setRevealRequest] = useState(0);
+  const chipRow = useRef<HTMLDivElement>(null);
+  const historyList = useRef<HTMLOListElement>(null);
   const [discovery, setDiscovery] = useState(initialDiscovery);
   const [showDiscoveryNotice, setShowDiscoveryNotice] = useState(Boolean(unavailableDiscovery));
   // 없는 발견은 가리키던 주소만 교체한다. 자유 질문은 같은 화면에서 제출할 수 있다.
@@ -111,8 +120,9 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
   // 첫 렌더 뒤에 이 브라우저의 질문 기록을 복원한다. 연결 값이 없으면 이 기능의 기록을 모두, 있으면 다른 연결의 기록을 지운다.
   // 연결이 살아 있으면 질문할 수 없는 상태여도 기록 목록(삭제·모두 지우기)은 보여준다.
   // 답을 기다리던 질문은 질문할 수 있을 때만 입력칸에 되돌리고, 진행 중이던 질문은 다시 보내지 않고 멈췄다고 알린다.
+  // 예시 화면은 예시 기록만 다루고, 실제 연결의 기록을 정리(삭제)하지 않는다.
   useEffect(() => {
-    clearObsoleteQuestionStorage(storageIdentity);
+    if (!demo) clearObsoleteQuestionStorage(storageIdentity);
     if (!storageIdentity) return;
     const record = readRecord(storageIdentity);
     if (!record) return;
@@ -221,15 +231,23 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
       }) });
     };
     try {
-      const response = await fetch(appPath('/api/notion/ask'), {
+      const response = await fetch(appPath(demo ? '/api/demo/ask' : '/api/notion/ask'), {
         method: 'POST',
         // 서버가 이 화면을 연 연결과 현재 쿠키의 연결이 같은지 대조한다. 오래 열린 탭이 새 연결로 질문하지 않게 한다.
         headers: { 'Content-Type': 'application/json', ...(storageIdentity ? { [questionConnectionHeader]: storageIdentity } : {}) }, body: JSON.stringify({ question: text, discoveryId: discovery?.discoveryId }),
         cache: 'no-store', referrerPolicy: 'same-origin', signal: current.signal,
       });
+      // 예시 질문은 서버가 알려 준 남은 횟수로 맞춘다.
+      const left = Number(response.headers.get(demoRemainingHeader) ?? NaN);
+      if (demo && Number.isInteger(left)) setRemaining(left);
       if (!response.ok || !response.body) {
-        const failure = await response.json().catch(() => undefined) as { message?: string; connectionInvalidated?: boolean; discoveryUnavailable?: boolean } | undefined;
+        const failure = await response.json().catch(() => undefined) as { message?: string; connectionInvalidated?: boolean; discoveryUnavailable?: boolean; demoLimit?: boolean } | undefined;
         if (!active()) return;
+        if (failure?.demoLimit) {
+          setState({ phase: 'failed', message: failure.message ?? '', trace: {}, limit: true });
+          remember('failed');
+          return;
+        }
         if (failure?.connectionInvalidated) {
           disconnect(failure.message || '연결이 끝났어요. 다시 연결해 주세요.');
           return;
@@ -258,6 +276,8 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
           setState({ phase: 'answered', entryId: entry.id, trace });
           setQuestion('');
         } else if (askEvent.type === 'error') {
+          // 서버·Claude 실패로 답하지 못한 예시 질문은 서버가 횟수를 돌려주고 돌려준 뒤의 남은 횟수를 함께 보낸다.
+          if (demo && askEvent.remaining !== undefined) setRemaining(askEvent.remaining);
           if (askEvent.connectionInvalidated) disconnect(askEvent.message);
           else if (askEvent.discoveryUnavailable) returnToFreeQuestion();
           else fail(askEvent.message);
@@ -308,22 +328,52 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
     if (storageIdentity) updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, entries: [] }) });
   }
 
+  // 미리 받은 질문 칩: 저장된 답을 질문 기록 맨 위에 바로 열고(같은 질문의 이전 기록은 옮긴다), 답변 시작으로 스크롤한다.
+  function showPreset(index: number) {
+    const item = demo?.presets[index];
+    if (!item || controller.current) return;
+    const entry: HistoryEntry = { id: newEntryId(), savedAt: new Date().toISOString(), scope: storageScope ?? '', question: item.question, answer: item.answer };
+    const add = (entries: HistoryEntry[]) => [entry, ...entries.filter((previous) => previous.question !== item.question)].slice(0, maximumHistory);
+    const saved = storageIdentity && storageScope ? updateRecord({ identity: storageIdentity, change: (record) => ({ ...record, entries: add(record.entries) }) }) : undefined;
+    setHistory((previous) => saved ? saved.entries : add(previous));
+    setState({ phase: 'idle' });
+    setPreset(index);
+    setRevealRequest((current) => current + 1);
+  }
+  useEffect(() => {
+    if (!revealRequest) return;
+    const heading = historyList.current?.querySelector<HTMLElement>('li:first-child h2');
+    if (heading) revealStart(heading, heading);
+  }, [revealRequest]);
+  // 답을 다 읽은 뒤 질문 칩 줄로 돌아가 지금 선택된 칩에 포커스를 둔다.
+  function backToPresets() {
+    if (chipRow.current) revealStart(chipRow.current, chipRow.current.querySelector<HTMLElement>('[aria-pressed=true]') ?? chipRow.current.querySelector('button'));
+  }
+
   const guide = readiness === 'ready' ? undefined : readinessGuides[readiness];
   const retry = state.phase === 'cancelled' || state.phase === 'failed' || state.phase === 'interrupted';
   return <div className={styles.settingsHome}>
+    {demo?.banner}
     <header className={styles.header}>
-      <Link className={styles.wordmark} href="/">about-me</Link>
-      <Link className={styles.backLink} href="/">← 발견으로</Link>
+      <Link className={styles.wordmark} href={home}>about-me</Link>
+      <Link className={styles.backLink} href={home}>← 발견으로</Link>
     </header>
     <main className={styles.discoveryHome} aria-labelledby="ask-heading">
       <h1 id="ask-heading" className={styles.discoveryTitle}>독서노트에 질문하기</h1>
       <p className={styles.askScope}>{discovery
         ? '‘' + discovery.title + '’에 이어 묻기 · 근거 노트 ' + discovery.noteCount + '건'
-        : '마지막으로 분석한 독서노트 안에서 관련 노트를 찾아 답해요.'}</p>
+        : demo ? '예시 독서노트 안에서 관련 노트를 찾아 실제로 답해요.' : '마지막으로 분석한 독서노트 안에서 관련 노트를 찾아 답해요.'}</p>
       {showDiscoveryNotice && <p className={styles.summaryAlert} role="status">현재 범위에서 이 발견의 근거를 찾지 못해 자유 질문으로 이동했어요.</p>}
       {guide && <div className={styles.emptyHome}>
         <p>{guide.message}</p>
         <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">{guide.action}</Link>
+      </div>}
+      {demo && demo.presets.length > 0 && <div className={styles.demoPresets}>
+        <p className={styles.askHint}>미리 받은 질문 · 누르면 저장된 답을 바로 보여 드려요</p>
+        <div ref={chipRow} className={styles.demoChips}>
+          {demo.presets.map((item, index) => <button key={item.question} type="button" className={styles.demoChip}
+            aria-pressed={preset === index} disabled={running} onClick={() => showPreset(index)}>{item.question}</button>)}
+        </div>
       </div>}
       <form className={styles.askForm} onSubmit={submit}>
         <label htmlFor="ask-question">질문</label>
@@ -331,6 +381,7 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
           placeholder="예: 예전과 최근에 AI를 어떻게 다르게 봤어?" aria-describedby="ask-hint"
           onChange={(event) => setQuestion(event.target.value)} onKeyDown={submitOnEnter} />
         <p id="ask-hint" className={styles.askHint}>Enter로 보내고, Shift+Enter로 줄을 바꿔요.</p>
+        {demo && remaining !== undefined && <p className={styles.demoRemaining}>예시 자유 질문 남은 횟수 {remaining}/{demo.limit}</p>}
         <div className={styles.summaryActions}>
           {running
             // 두 버튼을 서로 다른 요소로 두고 취소 클릭의 기본 동작을 막는다. 같은 요소가 submit으로 바뀌면 그 클릭이 질문을 다시 보낸다.
@@ -345,10 +396,13 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
       {state.phase === 'interrupted' && <p className={styles.summaryAlert} role="alert">새로고침으로 진행이 멈췄어요. 질문은 그대로 남겨 두었어요.</p>}
       {state.phase === 'elsewhere' && <p className={styles.summaryAlert} role="status">다른 탭에서 질문을 처리하고 있어요. 끝나면 질문 기록에 나타나요.</p>}
       {state.phase === 'cancelled' && <p className={styles.summaryAlert} role="alert">질문을 취소했어요. 질문은 그대로 남겨 두었어요.</p>}
-      {state.phase === 'failed' && <p className={styles.summaryAlert} role="alert">{state.message}</p>}
+      {state.phase === 'failed' && (state.limit ? <div className={styles.emptyHome} role="alert">
+        <p>{state.message}</p>
+        <Link className={styles.barLink + ' ' + styles.primaryLink} href="/sources">내 노션 연결하기</Link>
+      </div> : <p className={styles.summaryAlert} role="alert">{state.message}</p>)}
       {history.length > 0 && <section className={styles.askHistory} aria-labelledby="ask-history-heading">
         <h2 id="ask-history-heading" className={styles.screenReaderOnly}>질문 기록</h2>
-        <ol className={styles.askHistoryList}>
+        <ol ref={historyList} className={styles.askHistoryList}>
           {history.map((entry, index) => {
             const trace = state.phase === 'answered' && state.entryId === entry.id ? state.trace : undefined;
             // 지금과 다른 분석·접근 범위에서 받은 답변은 한 줄로만 알린다.
@@ -372,8 +426,11 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
                       <summary>어떻게 찾았나요</summary>
                       <AskProgress trace={trace} finished />
                     </details>}
-                    <AnswerPanel id={entry.id} question={entry.question} answer={entry.answer} note={earlier} />
-                    <div className={styles.askHistoryActions}>{remove}</div>
+                    <AnswerPanel id={entry.id} question={entry.question} answer={entry.answer} note={earlier} focusHeading />
+                    <div className={styles.askHistoryActions}>
+                      {demo && demo.presets.length > 0 && <button type="button" className={styles.textButton} onClick={backToPresets}>↑ 다른 질문 고르기</button>}
+                      {remove}
+                    </div>
                   </>
                 // 삭제는 접힌 상태에서도 누를 수 있게 펼침 영역 밖, 제목 옆에 둔다.
                 : <div className={styles.askHistoryRow}>
@@ -391,6 +448,9 @@ export function AskScreen({ readiness: initialReadiness, storageScope, storageId
     </main>
   </div>;
 }
+
+// 예시 둘러보기 설정: 위 고정 띠, 남은 자유 질문 횟수와 상한, 미리 받은 질문과 저장된 답.
+export type DemoAsk = { banner: ReactNode; remaining: number; limit: number; presets: Array<{ question: string; answer: HistoryEntry['answer'] }> };
 
 // NDJSON 스트림을 한 줄씩 읽어 이벤트로 넘긴다. 답변·오류(끝 이벤트) 뒤의 줄은 무시하고 읽기를 멈춘다.
 async function readEvents({ body, signal, onEvent }: { body: ReadableStream<Uint8Array>; signal: AbortSignal; onEvent: (askEvent: AskEvent) => void }) {

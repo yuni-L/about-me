@@ -6,10 +6,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ReadingIssue, ReadingSource } from './reading-contract';
 import type { ConnectionAction, ConnectionSummary, SourceSummary } from './source';
-import { maximumSources } from './source';
+import { allSourcesConfirmedText, connectedText, maximumSources } from './source';
 import { scopeChanged, startLabel, useReadingControls } from './reading-controls';
 import { NotionPicker } from './notion-picker';
 import { useNotionConnection } from './use-notion-connection';
+import { DemoEntryLink } from './demo/demo-entry';
 import styles from './settings.module.css';
 
 type SourceAction = Extract<ConnectionAction, { identifier: string }>;
@@ -71,7 +72,7 @@ export function SourcesScreen({ initialSummary }: { initialSummary?: ConnectionS
 
   const { accessibleCount, confirmationFinished, confirmationSummary, hasAccessDenial, hasTemporaryFailure } = summarizeSourceChecks(summary, hasPendingSources);
   // 오류가 있으면 경고 영역에서만 읽고, 평소에는 진행 상태와 확인 결과를 한 상태 영역에서 읽는다.
-  const announcement = notice ? '' : activity || confirmationSummary || (connected ? 'Notion 연결됨' : '');
+  const announcement = notice ? '' : activity || confirmationSummary || (connected ? connectedText : '');
 
   const connectionExpired = summary.connection === 'expired';
   const hasSources = summary.sources.length > 0;
@@ -97,7 +98,7 @@ export function SourcesScreen({ initialSummary }: { initialSummary?: ConnectionS
         <h1>연결한 독서노트</h1>
         {connected && <div className={styles.pickerConnection}>
           <span className={styles.connectionValue} data-status="connected">
-            <StatusMark tone="success" />Notion 연결됨
+            <StatusMark tone="success" />{connectedText}
           </span>
           <button type="button" className={styles.textButton} disabled={busy || isReading}
             onClick={disconnect}>연결 해제</button>
@@ -131,6 +132,7 @@ export function SourcesScreen({ initialSummary }: { initialSummary?: ConnectionS
               : 'Notion을 연결하고 분석할 독서노트를 골라 주세요.'}</p>
             <button className={styles.primary} type="button" disabled={busy}
               onClick={() => void submitConnectionAction({ action: { action: 'connect', ...returnTo } })}>Notion 연결하기</button>
+            <DemoEntryLink />
           </div>}
           <p className={styles.activity}>{activity}</p>
           <p className={styles.screenReaderOnly} role="status">{announcement}</p>
@@ -177,7 +179,7 @@ function summarizeSourceChecks(summary: ConnectionSummary, hasPendingSources: bo
   const confirmationFinished = summary.connection === 'connected' && summary.sources.length > 0 && !hasPendingSources;
   const confirmationSummary = confirmationFinished
     ? (accessibleCount === summary.sources.length
-        ? '독서노트 주소 ' + summary.sources.length + '개 모두 접근 확인'
+        ? allSourcesConfirmedText(summary.sources.length)
         : summary.sources.length + '개 중 ' + accessibleCount + '개 접근 확인')
     : '';
   const hasAccessDenial = summary.sources.some(({ state }) => state === 'unavailable');

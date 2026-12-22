@@ -1,0 +1,30 @@
+/* about-me UI system — quiet reading-room palette: warm paper ground, dark-brown ink, one walnut accent; dates and evidence lead the eye.
+   Use installed sans-serif fonts for UI and serif fonts for discovery titles and quoted 감상. */
+:root {
+  --bg: #f6f3ef; --surface: #fffdfa; --sunken: #efe9e2; --line: #e3dbd1; --line-strong: #c2b4a4;
+  --ink: #2a211b; --sub: #5e5249; --faint: #74675c;
+  --accent: #6b4a32; --accent-ink: #fffaf4; --accent-soft: #f1e8de; --accent-line: #c9ad93;
+  --warm: #a8461c; --warm-soft: #fbeee5; --warm-line: #e6bda4;
+  --focus: #1f5fd6; --scrim: rgba(30, 20, 12, .42); --shadow: 0 1px 2px rgba(42, 28, 16, .06), 0 8px 24px rgba(42, 28, 16, .07);
+  --sans: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --serif: 'Noto Serif KR', 'AppleMyungjo', 'Batang', serif;
+  --t-display: 30px; --t-h2: 20px; --t-body: 15px; --t-sm: 13px; --t-xs: 12px;
+  --control-line: #8b796a;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #17120e; --surface: #211a15; --sunken: #1b1511; --line: #362b23; --line-strong: #54453a;
+  --ink: #efe7df; --sub: #c4b6a8; --faint: #a89a8c;
+  --accent: #d4ac86; --accent-ink: #22170f; --accent-soft: #2e231b; --accent-line: #6e5440;
+  --warm: #f2a072; --warm-soft: #321f15; --warm-line: #6e4128;
+  --control-line: #938171;
+  --focus: #8ab4ff; --scrim: rgba(0, 0, 0, .6); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25); color-scheme: dark } }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: var(--t-body); line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased }
+h1, h2, h3, p, blockquote, dl, dd { margin: 0 }
+h1 { font-size: var(--t-display); line-height: 1.3; letter-spacing: -.02em; font-weight: 700; text-wrap: balance }
+a { color: var(--accent) }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px }
+
+button, input, select { font: inherit }

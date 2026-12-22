@@ -1,0 +1,308 @@
+{
+  "generatedAt": "2026-12-08T12:55:11.528Z",
+  "answers": [
+    {
+      "question": "요즘 내가 일과 쉼에 대해 가장 자주 하는 생각은 뭐야?",
+      "expected": "text",
+      "selected": [
+        "demo-note-22",
+        "demo-note-20",
+        "demo-note-18",
+        "demo-note-13",
+        "demo-note-10",
+        "demo-note-03",
+        "demo-note-23",
+        "demo-note-15"
+      ],
+      "answer": {
+        "format": "text",
+        "insufficient": false,
+        "citations": [
+          {
+            "note": "demo-note-22",
+            "quote": "도구 덕분에 생긴 시간을 더 일하는 데 쓰지 않고 쉬는 데 쓰고 싶다."
+          },
+          {
+            "note": "demo-note-20",
+            "quote": "쉼은 일을 위한 충전이 아니라 그 자체로 필요한 시간이다."
+          },
+          {
+            "note": "demo-note-18",
+            "quote": "주간 계획을 느슨하게 세우니 쉬는 날을 지킬 수 있었다."
+          },
+          {
+            "note": "demo-note-13",
+            "quote": "쉬는 시간까지 생산적이어야 한다는 압박에서 벗어나고 싶다."
+          },
+          {
+            "note": "demo-note-03",
+            "quote": "일과 쉼 사이에 선을 긋는 연습이 필요하다."
+          },
+          {
+            "note": "demo-note-23",
+            "quote": "이번엔 점심 뒤 20분 산책을 한 달 했다."
+          }
+        ],
+        "notes": [
+          {
+            "id": "demo-note-22",
+            "address": "https://example.com/about-me-demo/demo-note-22",
+            "title": "손끝의 기록 — 하윤재",
+            "date": "2026-04-17"
+          },
+          {
+            "id": "demo-note-20",
+            "address": "https://example.com/about-me-demo/demo-note-20",
+            "title": "번아웃 이후 — 오재경",
+            "date": "2025-12-14"
+          },
+          {
+            "id": "demo-note-18",
+            "address": "https://example.com/about-me-demo/demo-note-18",
+            "title": "느슨한 계획표 — 한서윤",
+            "date": "2025-09-19"
+          },
+          {
+            "id": "demo-note-13",
+            "address": "https://example.com/about-me-demo/demo-note-13",
+            "title": "퇴근 후의 나 — 장미루",
+            "date": "2025-02-20"
+          },
+          {
+            "id": "demo-note-03",
+            "address": "https://example.com/about-me-demo/demo-note-03",
+            "title": "쉼표를 잃어버린 사람들 — 오재경",
+            "date": "2024-03-10"
+          },
+          {
+            "id": "demo-note-23",
+            "address": "https://example.com/about-me-demo/demo-note-23",
+            "title": "작은 습관 실험실 — 백시우",
+            "date": "2026-06-21"
+          }
+        ],
+        "paragraphs": [
+          "노트에서 가장 자주 반복되는 생각은 '쉼을 일이나 성과에 내주지 않고, 그 자체로 지켜야 할 시간으로 대한다'는 것입니다. 최근 노트일수록 이 생각이 분명합니다. 2026년 4월 『손끝의 기록』 노트에는 도구 덕분에 생긴 시간을 더 일하는 데 쓰지 않고 쉬는 데 쓰고 싶다고 적었습니다. 2025년 12월 『번아웃 이후』 노트에는 쉼은 일을 위한 충전이 아니라 그 자체로 필요한 시간이라고 썼고, 쉬면서 느끼는 미안함부터 내려놓아야 한다고 했습니다. 2025년 9월 『느슨한 계획표』 노트에는 주간 계획을 느슨하게 세우니 쉬는 날을 지킬 수 있었다고 적었습니다.",
+          "같은 흐름은 더 이전 노트에도 있습니다. 쉬는 시간까지 생산적이어야 한다는 압박에서 벗어나고 싶다는 생각(2025년 2월)과 일과 쉼 사이에 선을 긋는 연습이 필요하다는 생각(2024년 3월)이 그 예입니다. 다만 여기서 '자주'는 남아 있는 노트에 그 생각이 몇 번 적혔는지를 기준으로 한 판단입니다. 실제로 평소 얼마나 자주 그 생각을 하는지는 노트만으로 알 수 없습니다. 가장 최근 노트인 『작은 습관 실험실』(2026년 6월)에는 점심 뒤 20분 산책을 한 달 해 본 기록이 있습니다. 하지만 이것을 쉼에 대한 생각으로 직접 쓰지는 않았습니다."
+        ]
+      },
+      "usage": {
+        "inputTokens": 6099,
+        "outputTokens": 1878
+      },
+      "attempts": 1
+    },
+    {
+      "question": "「아침 다섯 시의 약속」을 읽을 때와 「느슨한 계획표」를 읽을 때 내 생각을 비교해 줘.",
+      "expected": "comparison",
+      "selected": [
+        "demo-note-01",
+        "demo-note-18",
+        "demo-note-15",
+        "demo-note-07",
+        "demo-note-23",
+        "demo-note-03",
+        "demo-note-13",
+        "demo-note-20"
+      ],
+      "answer": {
+        "format": "comparison",
+        "insufficient": false,
+        "summary": [
+          "같은 저자 한서윤의 두 책을 읽을 때 당신의 태도는 크게 달라졌습니다. 2024년 1월 「아침 다섯 시의 약속」을 읽을 때는 자기계발서가 누구에게나 맞는 정답이 있다는 착각을 판다고 보았고, 새벽 기상 성공담도 성공한 사람이 나중에 만든 이야기일 수 있다며 회의적이었습니다.",
+          "2025년 9월 「느슨한 계획표」를 읽을 때는 스스로 '예전에는 비웃으며 읽었다'고 돌아보면서도 이번에는 체크리스트 몇 개를 그대로 가져다 썼습니다. 주간 계획을 느슨하게 세워 쉬는 날을 지켰고, 자기계발서를 믿을 대상이 아니라 골라 쓰는 공구함으로 보게 되었습니다. 아래 표의 인용문은 책에서 옮긴 문장이고, 나머지는 당신이 '내 생각'에 적은 내용입니다."
+        ],
+        "citations": [
+          {
+            "note": "demo-note-01",
+            "quote": "이런 책은 누구에게나 맞는 정답이 있다는 착각을 판다고 생각한다."
+          },
+          {
+            "note": "demo-note-18",
+            "quote": "같은 저자의 책을 예전에는 비웃으며 읽었는데, 이번에는 체크리스트 몇 개를 그대로 가져다 썼다."
+          }
+        ],
+        "columns": [
+          {
+            "label": "아침 다섯 시의 약속 (2024-01-14)",
+            "note": "demo-note-01"
+          },
+          {
+            "label": "느슨한 계획표 (2025-09-19)",
+            "note": "demo-note-18"
+          }
+        ],
+        "rows": [
+          {
+            "aspect": "책의 주제 (요약)",
+            "cells": [
+              "새벽 기상과 아침 루틴으로 삶을 바꿨다는 사례 모음",
+              "빽빽한 일정 대신 여유를 남기는 주간 계획법"
+            ]
+          },
+          {
+            "aspect": "옮겨 적은 책의 문장 (인용)",
+            "cells": [
+              "\"성공한 사람들은 모두 해가 뜨기 전에 하루를 시작했다.\"",
+              "\"계획표의 빈칸은 실패가 아니라 설계다.\""
+            ]
+          },
+          {
+            "aspect": "자기계발서를 보는 시각",
+            "cells": [
+              "누구에게나 맞는 정답이 있다는 착각을 판다고 봄",
+              "믿을 대상이 아니라 골라 쓰는 공구함으로 봄"
+            ]
+          },
+          {
+            "aspect": "책 내용에 대한 반응",
+            "cells": [
+              "일찍 일어나서 성공한 게 아니라 성공한 사람이 나중에 그렇게 이야기를 만든 것 아닐까 의심함",
+              "체크리스트 몇 개를 그대로 가져다 씀"
+            ]
+          },
+          {
+            "aspect": "읽을 때의 감정·체감",
+            "cells": [
+              "읽는 내내 피곤했고, 출근 전에 한 시간 더 일하라는 말로만 들림",
+              "주간 계획을 느슨하게 세우니 쉬는 날을 지킬 수 있었음"
+            ]
+          },
+          {
+            "aspect": "실천 여부",
+            "cells": [
+              "실천했다는 기록 없음",
+              "주간 계획을 느슨하게 세우는 방식을 직접 적용함"
+            ]
+          }
+        ],
+        "notes": [
+          {
+            "id": "demo-note-01",
+            "address": "https://example.com/about-me-demo/demo-note-01",
+            "title": "아침 다섯 시의 약속 — 한서윤",
+            "date": "2024-01-14"
+          },
+          {
+            "id": "demo-note-18",
+            "address": "https://example.com/about-me-demo/demo-note-18",
+            "title": "느슨한 계획표 — 한서윤",
+            "date": "2025-09-19"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 6145,
+        "outputTokens": 1386
+      },
+      "attempts": 1
+    },
+    {
+      "question": "SF 소설을 읽는 내 관점은 시간에 따라 어떻게 바뀌었어?",
+      "expected": "timeline",
+      "selected": [
+        "demo-note-02",
+        "demo-note-12",
+        "demo-note-24",
+        "demo-note-19",
+        "demo-note-05",
+        "demo-note-16",
+        "demo-note-06"
+      ],
+      "answer": {
+        "format": "timeline",
+        "insufficient": false,
+        "summary": [
+          "SF 소설 노트 다섯 건을 날짜순으로 보면, 처음에는 SF를 화려한 설정과 반전을 즐기는 오락으로 읽었습니다. 그러다 점점 지금의 사회와 기술을 비춰 보는 이야기로 읽게 되었습니다. 2024년에는 '머리 식히기', '가볍게 즐기기 좋은 오락 소설'이라고 적었습니다. 2025년 1월 『무게 없는 시민』을 읽으며 처음으로 불편함을 느꼈고, SF가 '지금을 비추는 거울'일 수 있다고 썼습니다.",
+          "2025년 10월에는 '기술이 누구에게 힘을 주는지'를 먼저 묻게 되었다고 스스로 변화를 적었습니다. 2026년 10월에는 좋은 SF가 지금 우리 사회에 질문을 던진다고 정리하며, 공정함이나 기술에 판단을 맡기는 문제를 오래 생각했습니다. 『기계의 손을 잡다』와 『알고리즘이 고른 저녁』도 기술에 대한 고민을 담고 있지만, SF 소설이 아니라 논픽션·교양서라서 이 흐름에는 넣지 않았습니다."
+        ],
+        "citations": [
+          {
+            "note": "demo-note-02",
+            "quote": "깊이 생각할 거리보다는 머리 식히기 좋은 이야기였다."
+          },
+          {
+            "note": "demo-note-05",
+            "quote": "출퇴근길에 가볍게 즐기기 좋은 오락 소설로 읽었다."
+          },
+          {
+            "note": "demo-note-12",
+            "quote": "SF가 먼 미래가 아니라 지금을 비추는 거울일 수도 있겠다."
+          },
+          {
+            "note": "demo-note-19",
+            "quote": "예전엔 SF를 재미로만 읽었는데, 이제는 이 기술이 누구에게 힘을 주는지 먼저 묻게 된다."
+          },
+          {
+            "note": "demo-note-24",
+            "quote": "좋은 SF는 미래를 보여주는 척하며 지금 우리 사회에 질문을 던진다."
+          }
+        ],
+        "points": [
+          {
+            "note": "demo-note-02",
+            "date": "2024-02-03",
+            "perspective": "오락으로서의 SF: 시원한 우주정거장 장면과 화려한 설정을 즐겼고, 깊은 생각거리보다는 머리 식히기 좋은 이야기로 읽음."
+          },
+          {
+            "note": "demo-note-05",
+            "date": "2024-05-30",
+            "perspective": "여전히 가벼운 오락: 신선한 설정과 반전을 즐겼고, 출퇴근길에 가볍게 읽는 오락 소설로 받아들임."
+          },
+          {
+            "note": "demo-note-12",
+            "date": "2025-01-12",
+            "perspective": "전환의 시작: 설정 구경으로 읽기 시작했지만 중반부터 불편해짐. 점수로 사람을 나누는 모습에서 지금의 평가 시스템을 떠올리며 SF를 '지금을 비추는 거울'로 보기 시작함."
+          },
+          {
+            "note": "demo-note-19",
+            "date": "2025-10-26",
+            "perspective": "기술과 권력에 대한 질문: 다 읽고 휴대폰 위치 기록을 꺼 볼 만큼 현실과 연결해 읽음. 재미보다 '이 기술이 누구에게 힘을 주는지'를 먼저 묻게 되었다고 적음."
+          },
+          {
+            "note": "demo-note-24",
+            "date": "2026-10-05",
+            "perspective": "사회에 대한 질문으로서의 SF: 예전처럼 반전만 즐기지 않고, 공정함이 계산만으로 되는지, 기술에 판단을 맡길 때 사람이 무엇을 놓치는지 오래 생각함."
+          }
+        ],
+        "notes": [
+          {
+            "id": "demo-note-02",
+            "address": "https://example.com/about-me-demo/demo-note-02",
+            "title": "궤도 밖의 정원 — 마도윤",
+            "date": "2024-02-03"
+          },
+          {
+            "id": "demo-note-05",
+            "address": "https://example.com/about-me-demo/demo-note-05",
+            "title": "기억을 파는 상점 — 류지안",
+            "date": "2024-05-30"
+          },
+          {
+            "id": "demo-note-12",
+            "address": "https://example.com/about-me-demo/demo-note-12",
+            "title": "무게 없는 시민 — 마도윤",
+            "date": "2025-01-12"
+          },
+          {
+            "id": "demo-note-19",
+            "address": "https://example.com/about-me-demo/demo-note-19",
+            "title": "검은 숲의 관측자 — 류지안",
+            "date": "2025-10-26"
+          },
+          {
+            "id": "demo-note-24",
+            "address": "https://example.com/about-me-demo/demo-note-24",
+            "title": "두 번째 지구의 법정 — 마도윤",
+            "date": "2026-10-05"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 5839,
+        "outputTokens": 1941
+      },
+      "attempts": 1
+    }
+  ]
+}
